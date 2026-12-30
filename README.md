@@ -6,12 +6,14 @@
 
 - 用一个命令完成 `install` / `uninstall` / `search` / `update` / `upgrade` / `list` / `info` / `outdated` 等操作
 - 更新检查支持 pacman / AUR 助手 / apt / brew / npm / bun / uv / mise，并可通过配置调整检查超时
+- 搜索支持 `--all` 并发搜索所有可用且支持搜索的包管理器，统一表格展示管理器列并复用各自的搜索缓存
 - 用 `管理器:包` 前缀临时指定包管理器，例如 `luna i bun:@scope/pkg@1.0.0 -g --trust`
 - 支持 `uv`（uv tool）和 `mise`（版本/工具管理），`mise` 的带冒号标识符可原样透传
 - 用 `luna use <管理器>` 把包管理器纳入 luna，并设为默认管理器
 - 没有配置时自动探测系统中可用的包管理器（系统包管理器优先）
 - 搜索、列表、更新检查和管理器详情等只读命令直接解析底层输出，展示为统一表格
 - 搜索结果本地缓存（可配置有效期和显示上限），支持强制刷新
+- 推送 `v*` 标签时自动通过 GitHub Actions 和 `uv build` 构建 wheel 与源码包并发布到 GitHub Release
 - 统一管理所有包管理器的缓存：`luna cache purge` 会调用每个可用包管理器自己的缓存清理命令，也可以只清理指定管理器
 - 记录实际执行过的底层命令历史，支持关键词过滤和 JSON 输出
 - 所有会修改系统的命令都支持 `--dry-run` 预览将要执行的命令
@@ -70,8 +72,11 @@ luna update
 # 升级已安装的包（pacman 下等价于 sudo pacman -Syu）
 luna upgrade
 
-# 搜索包
+# 搜索包（默认管理器）
 luna search ripgrep
+
+# 搜索所有可用管理器
+luna search --all ripgrep
 
 # 检查可升级的包
 luna outdated
@@ -86,7 +91,7 @@ luna history
 | --- | --- | --- |
 | `luna install <包...>` | `i`, `add` | 安装包，支持 `管理器:包` 前缀和选项透传 |
 | `luna uninstall <包...>` | `remove`, `rm` | 卸载包（支持 `-g` 全局卸载） |
-| `luna search <关键词>` | `s`, `find` | 搜索包，结果会缓存 |
+| `luna search <关键词>` | `s`, `find` | 搜索包，结果会缓存；`--all` 搜索所有可用且支持搜索的管理器 |
 | `luna update` | `refresh` | 刷新包管理器的索引 / 元数据 |
 | `luna upgrade [包...]` | `up` | 升级全部或指定包 |
 | `luna list` | `ls` | 列出已安装的包 |
@@ -186,6 +191,7 @@ luna history
 - `luna update` 只对支持刷新索引的管理器可用（pacman、paru、yay、apt、dnf、brew、flatpak）。
 - `mise` 的 `info` 使用 `mise ls-remote` 展示可安装版本；`uv` 没有搜索和信息子命令，因此不支持 `search` / `info`。
 - 搜索会缓存结果，所以 `luna search` 可能会显示稍旧的数据；使用 `--refresh` 强制重新搜索。
+- `luna search --all <关键词>` 会并发搜索所有当前可用且支持搜索的管理器，按管理器分别限制 `--limit` 显示数量；某个管理器失败或超时会提示并跳过，不影响其他管理器的结果。
 
 ## 配置
 
@@ -205,6 +211,8 @@ enabled = [
 search_cache_ttl = 600
 # luna search 默认显示的结果条数，0 表示不限制
 search_limit = 30
+# luna search 单个管理器的超时（秒），0 表示不限制
+search_timeout = 15
 # 检查可升级包的默认超时（秒），0 表示不限制
 outdated_timeout = 15
 # 执行修改操作前是否自动确认（相当于默认 -y）
@@ -219,6 +227,7 @@ history_enabled = true
 | `enabled` | `[]` | 已纳入 luna 的管理器列表（推荐用 `luna use` 管理，不能直接 `config set`） |
 | `settings.search_cache_ttl` | `600` | 搜索缓存有效期（秒），`0` 表示禁用缓存 |
 | `settings.search_limit` | `30` | `luna search` 默认显示的结果条数，`0` 表示不限制；`-n/--limit` 可临时覆盖 |
+| `settings.search_timeout` | `15` | `luna search` 单个管理器搜索的超时（秒），`0` 表示不限制 |
 | `settings.outdated_timeout` | `15` | `outdated` / 后台刷新检查单个管理器的超时（秒），`0` 表示不限制 |
 | `settings.auto_confirm` | `false` | 为 `true` 时，install / uninstall / upgrade / update / cache purge 自动加上确认选项（相当于默认 `-y`） |
 | `settings.history_enabled` | `true` | 是否记录实际执行的底层命令历史 |
@@ -230,6 +239,7 @@ luna config get default
 luna config set default pacman
 luna config set search_cache_ttl 300
 luna config set search_limit 20
+luna config set search_timeout 20
 luna config set outdated_timeout 30
 luna config set auto_confirm true
 luna config set history_enabled false
@@ -271,7 +281,7 @@ luna 针对启动速度做了这些优化：
 - 管理器基类和命令执行器不再在导入时加载 Rich，后台守护进程和内部模块更轻量
 - 可用性探测缓存减少欢迎页扫描 PATH 的开销
 - 更新检查结果可以缓存并供 `--cached` 快速查看
-- 查询类命令带超时保护，超时的管理器会被跳过并给出提示，不会卡住整个命令或留下子进程
+- 查询类命令带超时保护，超时的管理器会被跳过并给出提示，不会卡住整个命令或留下子进程；`luna search --all` 会并发搜索各管理器，单个管理器的超时由 `search_timeout` 控制
 
 如果希望缓存保持新鲜，可以启动可选的轻量后台守护进程：
 
@@ -309,3 +319,7 @@ uv run python -m luna --help
 # 构建 wheel / sdist
 uv build
 ```
+
+## 发布
+
+推送 `v*` 格式的标签（例如 `v0.1.4`）会触发 `.github/workflows/release.yml`：使用 `uv build` 构建 wheel 和 `.tar.gz` 源码包，检查两种产物都存在后上传到对应标签的 GitHub Release；如果 Release 已存在则会覆盖同名附件。

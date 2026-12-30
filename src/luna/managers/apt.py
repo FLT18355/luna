@@ -10,7 +10,7 @@ from luna.managers._parsers import (
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture, outdated_timeout
+from luna.runner import Command, capture, outdated_timeout, search_timeout
 
 
 @register
@@ -42,7 +42,11 @@ class AptManager(PackageManager):
         return [self.cmd("upgrade", *self._yes(opts), *opts.extra)]
 
     def search(self, query: str) -> list[SearchResult]:
-        completed = capture(["apt-cache", "search", *query.split()])
+        completed = capture(
+            ["apt-cache", "search", *query.split()],
+            timeout=search_timeout(),
+            raise_on_timeout=True,
+        )
         if completed.returncode != 0:
             return []
         return parse_apt_search(completed.stdout)

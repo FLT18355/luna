@@ -5,7 +5,7 @@ from __future__ import annotations
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture
+from luna.runner import Command, capture, search_timeout
 
 
 def parse_flatpak_search(output: str) -> list[SearchResult]:
@@ -83,7 +83,9 @@ class FlatpakManager(PackageManager):
                 "search",
                 "--columns=application,version,description,remotes",
                 query,
-            ]
+            ],
+            timeout=search_timeout(),
+            raise_on_timeout=True,
         )
         if completed.returncode != 0:
             return []

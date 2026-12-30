@@ -12,7 +12,7 @@ from luna.managers._parsers import (
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture, outdated_timeout
+from luna.runner import Command, capture, outdated_timeout, search_timeout
 
 
 @register
@@ -54,7 +54,11 @@ class MiseManager(PackageManager):
         return [self.cmd(*args)]
 
     def search(self, query: str) -> list[SearchResult]:
-        completed = capture([self.executable, "search", query])
+        completed = capture(
+            [self.executable, "search", query],
+            timeout=search_timeout(),
+            raise_on_timeout=True,
+        )
         if completed.returncode != 0:
             return []
         return parse_mise_search(completed.stdout)

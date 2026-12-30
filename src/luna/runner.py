@@ -23,19 +23,29 @@ C_LOCALE_ENV = {
 # 查询类命令的默认超时时间（秒）；避免网络受限时卡住整个命令或后台刷新
 DEFAULT_OUTDATED_TIMEOUT = 15.0
 OUTDATED_TIMEOUT = DEFAULT_OUTDATED_TIMEOUT
+DEFAULT_SEARCH_TIMEOUT = 15.0
+
+
+def _config_timeout(attr: str, default: float) -> float | None:
+    try:
+        from luna.config import load_config
+
+        value = getattr(load_config(), attr)
+    except LunaError:
+        return default
+    if value <= 0:
+        return None
+    return float(value)
 
 
 def outdated_timeout() -> float | None:
     """从配置读取更新检查超时（秒）；0 表示不限制。"""
-    try:
-        from luna.config import load_config
+    return _config_timeout("outdated_timeout", DEFAULT_OUTDATED_TIMEOUT)
 
-        value = load_config().outdated_timeout
-    except LunaError:
-        return DEFAULT_OUTDATED_TIMEOUT
-    if value <= 0:
-        return None
-    return float(value)
+
+def search_timeout() -> float | None:
+    """从配置读取搜索超时（秒）；0 表示不限制。"""
+    return _config_timeout("search_timeout", DEFAULT_SEARCH_TIMEOUT)
 
 _active_lock = threading.Lock()
 _active_processes: set[subprocess.Popen[str]] = set()

@@ -71,6 +71,13 @@ def render_config() -> None:
         Text(f"{config.search_limit} 条" if config.search_limit > 0 else "不限制", style="luna.desc"),
     )
     table.add_row(
+        "搜索超时",
+        Text(
+            f"{config.search_timeout} 秒" if config.search_timeout > 0 else "不限制",
+            style="luna.desc",
+        ),
+    )
+    table.add_row(
         "更新检查超时",
         Text(
             f"{config.outdated_timeout} 秒" if config.outdated_timeout > 0 else "不限制",
@@ -116,6 +123,7 @@ def config_set_cmd(
     [luna.pkg]luna config set default pacman[/]
     [luna.pkg]luna config set search_cache_ttl 300[/]
     [luna.pkg]luna config set search_limit 20[/]
+    [luna.pkg]luna config set search_timeout 20[/]
     [luna.pkg]luna config set outdated_timeout 30[/]
     [luna.pkg]luna config set auto_confirm true[/]
 
@@ -132,7 +140,7 @@ def config_set_cmd(
         success(f"默认包管理器已设置为 {cls.name}。")
         if not cls.available():
             warn(f"当前未检测到 {cls.name}（找不到命令 {cls.executable}），安装后即可使用。")
-    elif key in {"search_cache_ttl", "search_limit", "outdated_timeout"}:
+    elif key in {"search_cache_ttl", "search_limit", "outdated_timeout", "search_timeout"}:
         try:
             number = int(value)
         except ValueError as exc:
@@ -146,6 +154,9 @@ def config_set_cmd(
         elif key == "search_limit":
             message = f"搜索结果上限已设置为 {number} 条。"
             success(message if number > 0 else "搜索结果上限已设置为不限制。")
+        elif key == "search_timeout":
+            message = f"搜索超时已设置为 {number} 秒。"
+            success(message if number > 0 else "搜索超时已设置为不限制。")
         else:
             message = f"更新检查超时已设置为 {number} 秒。"
             success(message if number > 0 else "更新检查超时已设置为不限制。")

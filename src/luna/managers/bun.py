@@ -8,7 +8,7 @@ from luna.managers._web import npm_search
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture, outdated_timeout
+from luna.runner import Command, capture, outdated_timeout, search_timeout
 
 
 @register
@@ -46,7 +46,7 @@ class BunManager(PackageManager):
         return [self.cmd(*args)]
 
     def search(self, query: str) -> list[SearchResult]:
-        return npm_search(query, source="npm")
+        return npm_search(query, source="npm", timeout=search_timeout())
 
     def upgrade(self, packages: list[str], opts: InstallOptions) -> list[Command]:
         args = ["update"]

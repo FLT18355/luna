@@ -6,7 +6,7 @@ from luna.managers._parsers import parse_brew_outdated_json
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture, outdated_timeout
+from luna.runner import Command, capture, outdated_timeout, search_timeout
 
 
 def parse_brew_search(output: str) -> list[SearchResult]:
@@ -62,7 +62,11 @@ class BrewManager(PackageManager):
         return [self.cmd("upgrade", *opts.extra, *packages)]
 
     def search(self, query: str) -> list[SearchResult]:
-        completed = capture([self.executable, "search", query])
+        completed = capture(
+            [self.executable, "search", query],
+            timeout=search_timeout(),
+            raise_on_timeout=True,
+        )
         if completed.returncode != 0:
             return []
         return parse_brew_search(completed.stdout)

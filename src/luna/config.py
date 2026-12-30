@@ -11,6 +11,7 @@ from luna.paths import config_dir
 
 DEFAULT_SEARCH_CACHE_TTL = 600
 DEFAULT_SEARCH_LIMIT = 30
+DEFAULT_SEARCH_TIMEOUT = 15
 DEFAULT_OUTDATED_TIMEOUT = 15
 DEFAULT_AUTO_CONFIRM = False
 DEFAULT_HISTORY_ENABLED = True
@@ -20,6 +21,7 @@ CONFIG_KEYS = (
     "enabled",
     "search_cache_ttl",
     "search_limit",
+    "search_timeout",
     "outdated_timeout",
     "auto_confirm",
     "history_enabled",
@@ -28,6 +30,7 @@ SETTABLE_KEYS = (
     "default",
     "search_cache_ttl",
     "search_limit",
+    "search_timeout",
     "outdated_timeout",
     "auto_confirm",
     "history_enabled",
@@ -35,6 +38,7 @@ SETTABLE_KEYS = (
 SETTINGS_KEYS = (
     "search_cache_ttl",
     "search_limit",
+    "search_timeout",
     "outdated_timeout",
     "auto_confirm",
     "history_enabled",
@@ -45,6 +49,7 @@ CONFIG_COMMENTS = {
     "enabled": "# 已纳入 luna 的管理器列表（推荐用 luna use 管理）",
     "search_cache_ttl": "# 搜索缓存有效期（秒），0 表示禁用缓存",
     "search_limit": "# luna search 默认显示的结果条数，0 表示不限制",
+    "search_timeout": "# luna search 单个管理器的超时（秒），0 表示不限制",
     "outdated_timeout": "# 检查可升级包的默认超时（秒），0 表示不限制",
     "auto_confirm": "# 执行修改操作前是否自动确认（相当于默认 -y）",
     "history_enabled": "# 是否记录实际执行的底层命令历史",
@@ -57,6 +62,7 @@ class Config:
     enabled: list[str] = field(default_factory=list)
     search_cache_ttl: int = DEFAULT_SEARCH_CACHE_TTL
     search_limit: int = DEFAULT_SEARCH_LIMIT
+    search_timeout: int = DEFAULT_SEARCH_TIMEOUT
     outdated_timeout: int = DEFAULT_OUTDATED_TIMEOUT
     auto_confirm: bool = DEFAULT_AUTO_CONFIRM
     history_enabled: bool = DEFAULT_HISTORY_ENABLED
@@ -128,7 +134,7 @@ def config_value(
             return ""
     if key == "enabled":
         return ",".join(config.enabled)
-    if key in {"search_cache_ttl", "search_limit", "outdated_timeout"}:
+    if key in {"search_cache_ttl", "search_limit", "search_timeout", "outdated_timeout"}:
         return str(getattr(config, key))
     if key in {"auto_confirm", "history_enabled"}:
         return "true" if getattr(config, key) else "false"
@@ -168,6 +174,7 @@ def load_config() -> Config:
         enabled=enabled,
         search_cache_ttl=_read_int(settings, "search_cache_ttl", DEFAULT_SEARCH_CACHE_TTL),
         search_limit=_read_int(settings, "search_limit", DEFAULT_SEARCH_LIMIT),
+        search_timeout=_read_int(settings, "search_timeout", DEFAULT_SEARCH_TIMEOUT),
         outdated_timeout=_read_int(settings, "outdated_timeout", DEFAULT_OUTDATED_TIMEOUT),
         auto_confirm=_read_bool(settings, "auto_confirm", DEFAULT_AUTO_CONFIRM),
         history_enabled=_read_bool(settings, "history_enabled", DEFAULT_HISTORY_ENABLED),
@@ -185,6 +192,7 @@ def save_config(config: Config) -> Path:
     data["settings"] = {
         "search_cache_ttl": config.search_cache_ttl,
         "search_limit": config.search_limit,
+        "search_timeout": config.search_timeout,
         "outdated_timeout": config.outdated_timeout,
         "auto_confirm": config.auto_confirm,
         "history_enabled": config.history_enabled,

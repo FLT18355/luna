@@ -8,7 +8,7 @@ from luna.managers._parsers import parse_dnf_search
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture
+from luna.runner import Command, capture, search_timeout
 
 _ARCH_SUFFIX = re.compile(r"\.(x86_64|aarch64|noarch|i686|armv7hl|ppc64le|s390x|riscv64)$")
 
@@ -54,7 +54,11 @@ class DnfManager(PackageManager):
         return [self.cmd("upgrade", *self._yes(opts), *opts.extra, *packages)]
 
     def search(self, query: str) -> list[SearchResult]:
-        completed = capture([self.executable, "search", *query.split()])
+        completed = capture(
+            [self.executable, "search", *query.split()],
+            timeout=search_timeout(),
+            raise_on_timeout=True,
+        )
         if completed.returncode != 0:
             return []
         return parse_dnf_search(completed.stdout)

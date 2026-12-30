@@ -13,7 +13,7 @@ from luna.models import SearchResult
 NPM_REGISTRY = "https://registry.npmjs.org"
 
 
-def _get_json(url: str, timeout: float = 10.0) -> dict:
+def _get_json(url: str, timeout: float | None = 10.0) -> dict:
     request = urllib.request.Request(
         url,
         headers={"User-Agent": "luna-cli", "Accept": "application/json"},
@@ -33,10 +33,16 @@ def _get_json(url: str, timeout: float = 10.0) -> dict:
     return data
 
 
-def npm_search(query: str, *, source: str = "npm", limit: int = 20) -> list[SearchResult]:
+def npm_search(
+    query: str,
+    *,
+    source: str = "npm",
+    limit: int = 20,
+    timeout: float | None = 10.0,
+) -> list[SearchResult]:
     """在 npm registry 中搜索包。"""
     params = urllib.parse.urlencode({"text": query, "size": limit})
-    data = _get_json(f"{NPM_REGISTRY}/-/v1/search?{params}")
+    data = _get_json(f"{NPM_REGISTRY}/-/v1/search?{params}", timeout=timeout)
 
     results: list[SearchResult] = []
     objects = data.get("objects")

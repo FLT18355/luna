@@ -7,7 +7,7 @@ import re
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture
+from luna.runner import Command, capture, search_timeout
 
 _COLUMN_SPLIT = re.compile(r"\s{2,}")
 
@@ -58,7 +58,11 @@ class SnapManager(PackageManager):
         return [self.cmd("refresh", *opts.extra, *packages)]
 
     def search(self, query: str) -> list[SearchResult]:
-        completed = capture([self.executable, "find", query])
+        completed = capture(
+            [self.executable, "find", query],
+            timeout=search_timeout(),
+            raise_on_timeout=True,
+        )
         if completed.returncode != 0:
             return []
         parsed = parse_snap_table(completed.stdout, search=True)
