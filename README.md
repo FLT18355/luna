@@ -1,6 +1,23 @@
 # luna
 
-统一多个包管理器的命令行工具。使用 `uv` 管理项目，基于 `typer` 和 `rich` 构建，终端输出采用 Catppuccin 紫色系配色。
+![Built with OpenCode](assets/opencode-built-with-mocha.svg)
+
+统一多个包管理器的命令行工具：用一个命令管理 pacman / apt / brew / npm / bun / uv / mise 等包管理器。使用 `uv` 管理项目，基于 `typer` 和 `rich` 构建，终端输出采用 Catppuccin 紫色系配色。
+
+## 目录
+
+- [特性](#特性)
+- [安装](#安装)
+- [快速开始](#快速开始)
+- [命令一览](#命令一览)
+- [支持的管理器](#支持的管理器)
+- [配置](#配置)
+- [缓存](#缓存)
+- [性能与后台守护进程](#性能与后台守护进程)
+- [欢迎页与艺术字](#欢迎页与艺术字)
+- [Shell 补全](#shell-补全)
+- [开发](#开发)
+- [发布](#发布)
 
 ## 特性
 
@@ -37,6 +54,12 @@ uv run luna --help
 ```bash
 uv tool install .
 luna --help
+```
+
+也可以直接从 GitHub 安装：
+
+```bash
+uv tool install git+https://github.com/FLT18355/luna
 ```
 
 ## 快速开始
