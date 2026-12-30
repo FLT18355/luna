@@ -12,7 +12,6 @@ import threading
 from dataclasses import dataclass
 
 from luna.errors import CommandTimeout, LunaError
-from luna.theme import console, success
 
 C_LOCALE_ENV = {
     **os.environ,
@@ -71,6 +70,8 @@ class Command:
 
 
 def print_command(command: Command) -> None:
+    from luna.theme import console
+
     console.print(f"[luna.muted]→[/] [luna.cmd]{command.render()}[/]")
 
 
@@ -100,6 +101,8 @@ def execute(commands: list[Command], *, dry_run: bool = False, ask: bool = False
         print_command(command)
 
     if dry_run:
+        from luna.theme import console
+
         console.print("[luna.warn]dry-run 模式，以上命令没有实际执行。[/]")
         return
 
@@ -121,6 +124,8 @@ def execute(commands: list[Command], *, dry_run: bool = False, ask: bool = False
         from luna.history import record_command
 
         record_command(argv)
+
+    from luna.theme import success
 
     success(f"已执行 {len(commands)} 条命令。")
 

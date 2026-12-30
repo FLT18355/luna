@@ -50,7 +50,8 @@ app = typer.Typer(
     help=(
         "统一多个包管理器的命令行工具。\n\n"
         "用 [luna.pkg]管理器:包[/] 前缀指定某个管理器，或者用 [luna.pkg]luna use[/] 设置默认管理器。\n"
-        "只输入 [luna.pkg]luna[/] 可查看欢迎页；[luna.pkg]luna daemon start[/] 可启用后台缓存刷新。"
+        "只输入 [luna.pkg]luna[/] 可查看欢迎页；[luna.pkg]luna cache purge[/] 清理所有可用包管理器的缓存。\n"
+        "[luna.pkg]luna daemon start[/] 可启用后台缓存刷新。"
     ),
     no_args_is_help=False,
     invoke_without_command=True,

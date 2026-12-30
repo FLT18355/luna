@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Annotated
 
@@ -82,6 +83,13 @@ def render_status() -> None:
         else:
             table.add_row("上次刷新", Text(_format_timestamp(meta.get("last_refresh")), style="luna.desc"))
             table.add_row("最近结果", Text(_summary_text(meta), style="luna.desc"))
+            last_refresh = meta.get("last_refresh")
+            if isinstance(last_refresh, (int, float)) and isinstance(interval, int) and interval > 0:
+                next_refresh = last_refresh + interval
+                if next_refresh <= time.time():
+                    table.add_row("下次刷新", Text("即将刷新", style="luna.warn"))
+                else:
+                    table.add_row("下次刷新", Text(_format_timestamp(next_refresh), style="luna.desc"))
     state_text = Text(str(state_file()), style="luna.accent")
     if not state_file().exists():
         state_text.append("（当前不存在）", style="luna.desc")

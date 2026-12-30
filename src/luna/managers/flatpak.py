@@ -56,7 +56,9 @@ class FlatpakManager(PackageManager):
     executable = "flatpak"
     categories = ("universal",)
     requires_root = False
-    capabilities = frozenset({"install", "uninstall", "search", "update", "upgrade", "list", "info"})
+    capabilities = frozenset(
+        {"install", "uninstall", "search", "update", "upgrade", "list", "info", "cache_clean"}
+    )
 
     def install(self, packages: list[str], opts: InstallOptions) -> list[Command]:
         args = ["install"] + (["-y"] if opts.yes else []) + opts.extra + packages
@@ -97,3 +99,7 @@ class FlatpakManager(PackageManager):
 
     def info(self, packages: list[str]) -> list[Command]:
         return [self.cmd("info", *packages)]
+
+    def cache_clean(self) -> list[Command]:
+        # repair 会清理未被引用的本地对象；系统安装需要 root 权限
+        return [self.cmd("repair", sudo=True)]

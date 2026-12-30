@@ -14,7 +14,7 @@ from luna import __version__
 from luna.cache import cache_stats, human_size
 from luna.commands._helpers import add_command
 from luna.commands.use import render_managers_table
-from luna.config import config_path, load_config
+from luna.config import Config, config_path, load_config
 from luna.daemon import status as daemon_status
 from luna.errors import LunaError
 from luna.history import history_path
@@ -29,9 +29,16 @@ def register(app: typer.Typer) -> None:
     @add_command(app, "doctor", ())
     def doctor_cmd() -> None:
         """检查运行环境、配置和包管理器可用性。"""
-        config = load_config()
+        config_error: str | None = None
+        try:
+            config = load_config()
+        except LunaError as exc:
+            config = Config()
+            config_error = str(exc)
         profile = config_path()
         issues: list[str] = []
+        if config_error is not None:
+            issues.append(f"配置文件读取失败：{config_error}")
 
         table = Table(show_header=False, box=box.SIMPLE, padding=(0, 1))
         table.add_column(style="luna.label", no_wrap=True)
@@ -50,13 +57,16 @@ def register(app: typer.Typer) -> None:
         count, total = cache_stats()
         table.add_row("缓存目录", Text(f"{cache_dir()}（{count} 个文件，{human_size(total)}）", style="luna.accent"))
 
-        try:
-            default_name = resolve_default()
-            default_text = Text(default_name, style="luna.brand")
-            default_text.append("（来自配置）" if config.default else "（自动探测）", style="luna.desc")
-        except LunaError as exc:
-            default_text = Text("不可用", style="luna.err")
-            issues.append(str(exc))
+        if config_error is None:
+            try:
+                default_name = resolve_default()
+                default_text = Text(default_name, style="luna.brand")
+                default_text.append("（来自配置）" if config.default else "（自动探测）", style="luna.desc")
+            except LunaError as exc:
+                default_text = Text("不可用", style="luna.err")
+                issues.append(str(exc))
+        else:
+            default_text = Text("未知（配置读取失败）", style="luna.err")
         table.add_row("默认管理器", default_text)
 
         enabled_text = (
@@ -65,7 +75,7 @@ def register(app: typer.Typer) -> None:
             else Text("（无）", style="luna.desc")
         )
         table.add_row("已纳入管理器", enabled_text)
-        if not config.enabled:
+        if not config.enabled and config_error is None:
             issues.append("还没有纳入任何管理器，运行 luna use <管理器> 可以固定默认管理器。")
 
         history_text = Text(str(history_path()), style="luna.accent")
@@ -97,8 +107,9 @@ def register(app: typer.Typer) -> None:
 
         console.print("[luna.brand]环境检查[/]")
         console.print(table)
-        console.print()
-        render_managers_table()
+        if config_error is None:
+            console.print()
+            render_managers_table()
 
         console.print()
         if issues:

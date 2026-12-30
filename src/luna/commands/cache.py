@@ -17,17 +17,19 @@ from luna.cache import (
     list_entries,
     search_cache_dir,
 )
+from luna.catalog import MANAGER_NAME_TO_MODULE
 from luna.commands._helpers import add_command, ready_manager
 from luna.config import load_config
+from luna.daemon import status as daemon_status
 from luna.errors import LunaError
 from luna.paths import cache_dir
-from luna.probe import outdated_info, versions_info
-from luna.registry import all_managers, resolve_default
+from luna.probe import available_map, outdated_info, versions_info
+from luna.registry import all_managers, get_manager
 from luna.runner import execute
 from luna.theme import console, info, success
 
 cache_app = typer.Typer(
-    help="管理 luna 的搜索缓存，或清理底层包管理器的缓存。",
+    help="管理 luna 自身的缓存，以及所有包管理器各自的缓存清理。",
     no_args_is_help=False,
     invoke_without_command=True,
     rich_markup_mode="rich",
@@ -53,6 +55,18 @@ def render_overview() -> None:
 
     version_count, version_checked = versions_info()
     outdated_managers, outdated_count, outdated_checked = outdated_info()
+    daemon = daemon_status()
+    available = available_map()
+    managers = all_managers()
+    cache_managers = [cls for cls in managers if cls.supports("cache_clean")]
+    available_cache_names = [
+        cls.name for cls in cache_managers if available.get(cls.name)
+    ]
+    unsupported_available = [
+        cls.name
+        for cls in managers
+        if available.get(cls.name) and not cls.supports("cache_clean")
+    ]
 
     table = Table(show_header=False, box=box.SIMPLE, padding=(0, 1))
     table.add_column(style="luna.label", no_wrap=True)
@@ -73,6 +87,12 @@ def render_overview() -> None:
     else:
         outdated_text = "暂无（运行 luna outdated 后创建）"
     table.add_row("更新检查缓存", Text(outdated_text, style="luna.desc"))
+    if daemon.running and daemon.pid is not None:
+        daemon_text = Text("运行中", style="luna.ok")
+        daemon_text.append(f"（PID {daemon.pid}）", style="luna.desc")
+    else:
+        daemon_text = Text("未运行（可选：luna daemon start）", style="luna.desc")
+    table.add_row("后台刷新", daemon_text)
     table.add_row(
         "缓存有效期",
         Text(f"{ttl} 秒" if ttl > 0 else "已禁用", style="luna.desc"),
@@ -80,10 +100,47 @@ def render_overview() -> None:
 
     console.print("[luna.brand]luna 缓存[/]")
     console.print(table)
+
+    manager_table = Table(show_header=False, box=box.SIMPLE, padding=(0, 1))
+    manager_table.add_column(style="luna.label", no_wrap=True)
+    manager_table.add_column()
+    manager_table.add_row(
+        "支持清理",
+        Text(
+            f"{len(cache_managers)} 个内置管理器支持，当前可用 {len(available_cache_names)} 个",
+            style="luna.desc",
+        ),
+    )
+    manager_table.add_row(
+        "可清理管理器",
+        Text(
+            ", ".join(available_cache_names) or "（无）",
+            style="luna.accent" if available_cache_names else "luna.desc",
+        ),
+    )
+    if unsupported_available:
+        manager_table.add_row(
+            "无内置清理",
+            Text(
+                f"{', '.join(unsupported_available)}（这些包管理器没有可用的内置缓存清理命令）",
+                style="luna.desc",
+            ),
+        )
+    manager_table.add_row(
+        "清理方式",
+        Text("luna cache purge 清理全部可用管理器；也可指定：luna cache purge pacman uv", style="luna.desc"),
+    )
+
+    console.print()
+    console.print("[luna.brand]包管理器缓存[/]")
+    console.print(manager_table)
     if not entries:
-        info("搜索缓存为空。")
-    else:
-        info("使用 [luna.pkg]luna cache list[/] 查看搜索缓存，[luna.pkg]luna cache clear[/] 清空全部 luna 缓存。")
+        info("搜索缓存为空，运行 luna search 后会自动生成。")
+    info(
+        "使用 [luna.pkg]luna cache list[/] 查看搜索缓存，"
+        "[luna.pkg]luna cache clear[/] 清空 luna 自身缓存，"
+        "[luna.pkg]luna cache purge[/] 清理包管理器缓存。"
+    )
 
 
 @cache_app.callback(invoke_without_command=True)
@@ -98,7 +155,7 @@ def cache_list_cmd() -> None:
     """列出 luna 的搜索缓存条目。"""
     entries = list_entries()
     if not entries:
-        info("搜索缓存为空。")
+        info("搜索缓存为空，运行 luna search 后会自动生成。")
         return
 
     table = Table(
@@ -128,7 +185,7 @@ def cache_list_cmd() -> None:
 
 @add_command(cache_app, "clear", ("clean", "rm"))
 def cache_clear_cmd() -> None:
-    """清空 luna 自己的全部缓存（搜索、版本与更新检查缓存）。"""
+    """清空 luna 自己的全部缓存（搜索、探测、版本与更新检查缓存）。"""
     count, freed = clear_cache()
     if count == 0:
         info("缓存已经是空的。")
@@ -138,7 +195,7 @@ def cache_clear_cmd() -> None:
 
 @cache_app.command("path")
 def cache_path_cmd() -> None:
-    """显示缓存目录的路径（方便脚本使用）。"""
+    """显示 luna 搜索缓存目录的路径（方便脚本使用）。"""
     typer.echo(str(search_cache_dir()))
 
 
@@ -146,8 +203,12 @@ def cache_path_cmd() -> None:
 def cache_purge_cmd(
     managers: Annotated[
         list[str],
-        typer.Argument(help="要清理缓存的管理器（不填则使用默认管理器）"),
+        typer.Argument(help="要清理缓存的包管理器；不填则清理所有可用且支持清理缓存的管理器"),
     ] = [],
+    all_flag: Annotated[
+        bool,
+        typer.Option("--all", help="清理所有可用且支持清理缓存的包管理器"),
+    ] = False,
     yes: Annotated[
         bool,
         typer.Option("-y", "--yes", help="自动确认，不进行交互询问"),
@@ -157,23 +218,51 @@ def cache_purge_cmd(
         typer.Option("--dry-run", help="只显示将要执行的命令，不实际运行"),
     ] = False,
 ) -> None:
-    """调用底层包管理器清理它的包缓存（如 pacman -Sc）。
+    """调用各个包管理器自己的缓存清理命令（如 pacman -Sc、uv cache clean）。
+
+    不指定管理器或使用 --all 时，会清理所有当前可用且支持清理缓存的包管理器。
 
     [dim]示例：[/dim]
-    [luna.pkg]luna cache purge pacman[/]
-    [luna.pkg]luna cache purge pacman bun[/]
+    [luna.pkg]luna cache purge[/] — 清理所有可用包管理器的缓存
+    [luna.pkg]luna cache purge --all --dry-run[/] — 预览全部清理命令
+    [luna.pkg]luna cache purge pacman uv[/] — 只清理 pacman 和 uv
     """
-    names = managers or [resolve_default()]
+    if managers and all_flag:
+        raise LunaError("--all 不能和指定的管理器同时使用。")
+
     targets = []
-    for name in names:
-        mgr = ready_manager(name)
-        if not mgr.supports("cache_clean"):
-            supported = [m.name for m in all_managers() if m.supports("cache_clean")]
-            raise LunaError(f"{mgr.name} 不支持清理缓存（支持：{', '.join(supported)}）")
-        targets.append(mgr)
+    if managers:
+        seen: set[str] = set()
+        for name in managers:
+            mgr = ready_manager(name)
+            if not mgr.supports("cache_clean"):
+                supported = [m.name for m in all_managers() if m.supports("cache_clean")]
+                raise LunaError(f"{mgr.name} 不支持清理缓存（支持：{', '.join(supported)}）")
+            if mgr.name not in seen:
+                seen.add(mgr.name)
+                targets.append(mgr)
+    else:
+        from luna.probe import scan_available
+
+        available = scan_available()
+        for name in MANAGER_NAME_TO_MODULE:
+            if not available.get(name):
+                continue
+            cls = get_manager(name)
+            if cls is None or not cls.supports("cache_clean"):
+                continue
+            targets.append(cls())
+        if not targets:
+            info("没有可用的支持清理缓存的包管理器，运行 luna managers 查看可用管理器。")
+            return
 
     pending = []
     for mgr in targets:
         pending.extend(mgr.cache_clean())
+    if not pending:
+        info("没有可清理的缓存命令。")
+        return
+
+    info(f"目标管理器：{'、'.join(mgr.name for mgr in targets)}")
     yes = yes or load_config().auto_confirm
     execute(pending, dry_run=dry_run, ask=not yes)

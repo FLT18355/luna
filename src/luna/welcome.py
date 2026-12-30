@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import shlex
-import shutil
 import sys
 import unicodedata
 from pathlib import Path
@@ -15,21 +14,7 @@ from luna.config import Config, load_config
 from luna.errors import LunaError
 from luna.history import last_entry
 from luna.probe import available_map, default_manager
-
-PALETTE: dict[str, str] = {
-    "purple": "cba6f7",
-    "lavender": "b4befe",
-    "mauve": "d7b8ff",
-    "pink": "f5c2e7",
-    "teal": "94e2d5",
-    "green": "a6e3a1",
-    "yellow": "f9e2af",
-    "red": "f38ba8",
-    "blue": "89b4fa",
-    "muted": "6c7086",
-    "subtext": "9399b2",
-    "text": "cdd6f4",
-}
+from luna.term import color_enabled, paint
 
 BANNER_COLORS = ("purple", "lavender", "mauve", "pink", "purple", "lavender", "pink")
 
@@ -43,6 +28,7 @@ QUICK_COMMANDS: tuple[tuple[str, str], ...] = (
     ("luna use <管理器>", "纳入并设为默认"),
     ("luna managers [管理器]", "查看管理器列表或详情"),
     ("luna history", "查看最近的操作记录"),
+    ("luna cache purge", "清理所有可用包管理器的缓存"),
 )
 
 PROJECT_HINTS: tuple[tuple[str, str], ...] = (
@@ -53,24 +39,23 @@ PROJECT_HINTS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _color_enabled() -> bool:
-    if os.environ.get("NO_COLOR") is not None:
-        return False
-    if os.environ.get("TERM") == "dumb":
-        return False
-    force = os.environ.get("FORCE_COLOR")
-    if force is not None and force != "0":
-        return True
-    return sys.stdout.isatty()
+def _terminal_columns() -> int:
+    """读取终端宽度；优先使用 COLUMNS 环境变量，避免导入 shutil。"""
+    env_columns = os.environ.get("COLUMNS")
+    if env_columns:
+        try:
+            value = int(env_columns)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    try:
+        return os.get_terminal_size(sys.stdout.fileno()).columns
+    except (OSError, ValueError):
+        return 100
 
 
-def _paint(text: str, color: str, *, bold: bool = False, enabled: bool = True) -> str:
-    if not enabled:
-        return text
-    hex_color = PALETTE[color]
-    red, green, blue = (int(hex_color[i : i + 2], 16) for i in (0, 2, 4))
-    prefix = f"\x1b[1;38;2;{red};{green};{blue}m" if bold else f"\x1b[38;2;{red};{green};{blue}m"
-    return f"{prefix}{text}\x1b[0m"
+_paint = paint
 
 
 def _display_width(text: str) -> int:
@@ -108,8 +93,9 @@ def _project_hint() -> str | None:
 
 def render_welcome() -> None:
     """只输入 luna 时展示的简化欢迎页，所有内容统一左对齐。"""
-    color = _color_enabled()
-    columns = shutil.get_terminal_size((100, 24)).columns
+    color = color_enabled()
+    columns = _terminal_columns()
+
     out: list[str] = [""]
 
     def line(text: str = "") -> None:

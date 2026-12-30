@@ -43,7 +43,7 @@ class PipxManager(PackageManager):
     executable = "pipx"
     categories = ("python",)
     requires_root = False
-    capabilities = frozenset({"install", "uninstall", "upgrade", "list"})
+    capabilities = frozenset({"install", "uninstall", "upgrade", "list", "cache_clean"})
 
     def install(self, packages: list[str], opts: InstallOptions) -> list[Command]:
         return [self.cmd("install", *opts.extra, *packages)]
@@ -61,3 +61,6 @@ class PipxManager(PackageManager):
         if not completed.stdout.strip():
             return []
         return parse_pipx_list_json(completed.stdout)
+
+    def cache_clean(self) -> list[Command]:
+        return [self.cmd("cache", "purge")]

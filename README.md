@@ -11,6 +11,7 @@
 - 没有配置时自动探测系统中可用的包管理器（系统包管理器优先）
 - 搜索、列表、更新检查和管理器详情等只读命令直接解析底层输出，展示为统一表格
 - 搜索结果本地缓存（可配置有效期和显示上限），支持强制刷新
+- 统一管理所有包管理器的缓存：`luna cache purge` 会调用每个可用包管理器自己的缓存清理命令，也可以只清理指定管理器
 - 记录实际执行过的底层命令历史，支持关键词过滤和 JSON 输出
 - 所有会修改系统的命令都支持 `--dry-run` 预览将要执行的命令
 - 在交互式终端中执行修改操作前会先确认（`-y` 或配置 `auto_confirm` 可跳过；非交互环境自动跳过）
@@ -96,7 +97,7 @@ luna history
 | `luna cache` | — | 显示缓存概况 |
 | `luna cache list` | `ls` | 列出搜索缓存条目 |
 | `luna cache clear` | `clean`, `rm` | 清空 luna 自己的全部缓存（搜索、探测、版本和更新检查） |
-| `luna cache purge [管理器...]` | — | 调用底层包管理器清理它的缓存 |
+| `luna cache purge [管理器...]` | — | 调用各包管理器自己的缓存清理命令；不指定管理器时清理全部可用的 |
 | `luna cache path` | — | 输出缓存目录路径 |
 | `luna use [管理器]` | — | 纳入并设为默认；不带参数时显示当前配置 |
 | `luna managers [管理器]` | `m` | 列出所有支持的包管理器；指定名称时查看单个管理器详情；`--refresh` 忽略版本缓存重新探测 |
@@ -164,13 +165,13 @@ luna history
 | `apt` | 系统 | Debian / Ubuntu | 安装、卸载、搜索、刷新索引、升级、列表、信息、检查更新、清缓存 |
 | `dnf` | 系统 | Fedora / RHEL | 安装、卸载、搜索、刷新索引、升级、列表、信息、清缓存 |
 | `brew` | 系统 | Homebrew | 安装、卸载、搜索、刷新索引、升级、列表、信息、检查更新、清缓存 |
-| `flatpak` | 通用 | Flatpak 应用 | 安装、卸载、搜索、刷新元数据、升级、列表、信息 |
+| `flatpak` | 通用 | Flatpak 应用 | 安装、卸载、搜索、刷新元数据、升级、列表、信息、清缓存 |
 | `snap` | 通用 | Snap 应用 | 安装、卸载、搜索、升级、列表、信息 |
 | `bun` | JS | Bun（npm 兼容，搜索走 npm registry） | 安装、卸载、搜索、升级、列表、信息、清缓存 |
 | `npm` | JS | Node.js 包管理 | 安装、卸载、搜索、升级、列表、信息、检查更新、清缓存 |
 | `pnpm` | JS | Node.js（pnpm） | 安装、卸载、搜索、升级、列表、信息、清缓存 |
 | `yarn` | JS | Yarn（Node.js） | 安装、卸载、搜索、升级、列表、信息、清缓存 |
-| `pipx` | Python | Python CLI 应用 | 安装、卸载、升级、列表 |
+| `pipx` | Python | Python CLI 应用 | 安装、卸载、升级、列表、清缓存 |
 | `uv` | Python | Python 工具（`uv tool`） | 安装、卸载、升级、列表、检查更新、清缓存 |
 | `cargo` | Rust | Rust 二进制工具 | 安装、卸载、搜索、列表、信息 |
 | `mise` | 版本管理 | 开发工具版本与环境管理 | 安装、卸载、搜索、升级、列表、信息、检查更新、清缓存 |
@@ -242,18 +243,21 @@ luna 自己的缓存位于 `~/.cache/luna/`（遵循 `XDG_CACHE_HOME`）：
 | `versions.json` | 管理器版本缓存（成功约 1 天，失败约 1 小时） |
 | `outdated.json` | 最近一次 `luna outdated` 的检查结果，供 `--cached` 使用 |
 
-- `luna cache` 查看概况，`luna cache list` 查看搜索缓存条目
+- `luna cache` 查看 luna 自身缓存概况和可清理的包管理器，`luna cache list` 查看搜索缓存条目
 - `luna cache clear` 清空 luna 的全部缓存（搜索、探测、版本和更新检查）
-- `luna cache purge [管理器...]` 调用底层包管理器清理它自己的包缓存（例如 pacman：`sudo pacman -Sc --noconfirm`、uv：`uv cache clean`、mise：`mise cache clear`），不指定管理器时使用默认管理器
+- `luna cache purge [管理器...]` 调用各个包管理器自己的缓存清理命令；不指定管理器或使用 `--all` 时清理全部当前可用且支持清理的管理器，也可以只指定几个（如 `luna cache purge pacman uv`）；支持 `--dry-run` 预览命令和 `-y` 跳过确认
+  - 例如 pacman：`sudo pacman -Sc --noconfirm`、apt：`sudo apt-get clean`、brew：`brew cleanup`、npm：`npm cache clean --force`、pnpm：`pnpm store prune`、yarn：`yarn cache clean`、bun：`bun pm cache rm`、uv：`uv cache clean`、mise：`mise cache clear`、pipx：`pipx cache purge`、flatpak：`sudo flatpak repair`、dnf：`sudo dnf clean all`
+  - `cargo` 在稳定版没有手动清理全局缓存的命令（会自动清理未使用的缓存），`snap` 也没有内置缓存清理命令，因此这两个管理器不支持 `cache_clean`，会在 `luna cache` 中标注
 - `luna managers --refresh` 可以忽略版本缓存重新探测管理器版本
 
 ## 性能与后台守护进程
 
 luna 针对启动速度做了这些优化：
 
-- 只输入 `luna`、`luna --version`、`luna version`、`luna config path`、`luna config get <键>` 走轻量快速路径，不加载 Typer / Rich
+- 只输入 `luna`、`luna --version`、`luna version`、`luna config path`、`luna config get <键>`、`luna cache path`、`luna cache clear`、`luna daemon start/stop/run` 等高频路径走轻量快速路径，不加载 Typer / Rich
 - `luna managers` 首次探测时并行获取可用管理器的版本，之后使用版本缓存
-- 普通命令按需只加载所需的命令模块和管理器适配器，查看帮助时才加载额外主题
+- 普通命令按需只加载所需的命令模块和管理器适配器，查看帮助时才加载额外主题；`luna cache purge` 只加载当前可用管理器的适配器
+- 管理器基类和命令执行器不再在导入时加载 Rich，后台守护进程和内部模块更轻量
 - 可用性探测缓存减少欢迎页扫描 PATH 的开销
 - 更新检查结果可以缓存并供 `--cached` 快速查看
 - 查询类命令带超时保护，超时的管理器会被跳过并给出提示，不会卡住整个命令或留下子进程

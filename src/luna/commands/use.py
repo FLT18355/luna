@@ -155,6 +155,14 @@ def render_manager_detail(name: str, *, refresh: bool = False) -> None:
     table.add_row("版本", Text(version or "-", style="luna.version"))
     table.add_row("状态", _status_text(cls, config, actual_default))
     table.add_row("支持操作", Text(capabilities or "-", style="luna.desc"))
+    if cls.supports("cache_clean"):
+        try:
+            clean_commands = "、".join(command.render() for command in cls().cache_clean()) or "-"
+        except LunaError:
+            clean_commands = "-"
+        table.add_row("缓存清理", Text(clean_commands, style="luna.desc"))
+    else:
+        table.add_row("缓存清理", Text("无内置清理命令", style="luna.desc"))
     table.add_row("特性", Text(" · ".join(features) or "无", style="luna.desc"))
 
     console.print(f"[luna.brand]{cls.name}[/] [luna.desc]管理器详情[/]")

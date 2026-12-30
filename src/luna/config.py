@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,6 +114,8 @@ def load_config() -> Config:
     path = config_path()
     if not path.exists():
         return Config()
+
+    import tomllib
 
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
