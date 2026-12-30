@@ -1,0 +1,172 @@
+"""luna 的配置读写，配置文件位于 ~/.config/luna/config.toml。"""
+
+from __future__ import annotations
+
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from luna.errors import LunaError
+from luna.paths import config_dir
+
+DEFAULT_SEARCH_CACHE_TTL = 600
+DEFAULT_SEARCH_LIMIT = 30
+DEFAULT_AUTO_CONFIRM = False
+DEFAULT_HISTORY_ENABLED = True
+
+CONFIG_KEYS = (
+    "default",
+    "enabled",
+    "search_cache_ttl",
+    "search_limit",
+    "auto_confirm",
+    "history_enabled",
+)
+SETTABLE_KEYS = (
+    "default",
+    "search_cache_ttl",
+    "search_limit",
+    "auto_confirm",
+    "history_enabled",
+)
+SETTINGS_KEYS = (
+    "search_cache_ttl",
+    "search_limit",
+    "auto_confirm",
+    "history_enabled",
+)
+
+
+@dataclass
+class Config:
+    default: str | None = None
+    enabled: list[str] = field(default_factory=list)
+    search_cache_ttl: int = DEFAULT_SEARCH_CACHE_TTL
+    search_limit: int = DEFAULT_SEARCH_LIMIT
+    auto_confirm: bool = DEFAULT_AUTO_CONFIRM
+    history_enabled: bool = DEFAULT_HISTORY_ENABLED
+
+    def enable(self, name: str) -> None:
+        if name not in self.enabled:
+            self.enabled.append(name)
+
+    def disable(self, name: str) -> None:
+        if name in self.enabled:
+            self.enabled.remove(name)
+        if self.default == name:
+            self.default = None
+
+
+def config_path() -> Path:
+    return config_dir() / "config.toml"
+
+
+def _read_int(settings: dict[str, object], key: str, default: int) -> int:
+    value = settings.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return default
+    return value
+
+
+def _read_bool(settings: dict[str, object], key: str, default: bool) -> bool:
+    value = settings.get(key, default)
+    return value if isinstance(value, bool) else default
+
+
+def parse_bool(value: str) -> bool:
+    """解析配置里的布尔值写法。"""
+    text = value.strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    raise LunaError(f"无法将 {value!r} 解析为布尔值（可用：true / false）。")
+
+
+def config_value(
+    config: Config,
+    key: str,
+    *,
+    detect_default: Callable[[], str] | None = None,
+) -> str:
+    """把配置项转换成 config get 输出的纯文本；快速路径也会复用这里。"""
+    if key == "default":
+        if config.default:
+            return config.default
+        if detect_default is not None:
+            return detect_default()
+        try:
+            from luna.registry import resolve_default
+
+            return resolve_default()
+        except LunaError:
+            return ""
+    if key == "enabled":
+        return ",".join(config.enabled)
+    if key in {"search_cache_ttl", "search_limit"}:
+        return str(getattr(config, key))
+    if key in {"auto_confirm", "history_enabled"}:
+        return "true" if getattr(config, key) else "false"
+    raise LunaError(f"未知的配置项：{key}（支持：{', '.join(CONFIG_KEYS)}）")
+
+
+def load_config() -> Config:
+    path = config_path()
+    if not path.exists():
+        return Config()
+
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise LunaError(f"无法读取配置文件 {path}：{exc}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise LunaError(f"配置文件格式有误 {path}：{exc}") from exc
+
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        settings = {}
+
+    raw_enabled = data.get("enabled", [])
+    enabled: list[str] = []
+    if isinstance(raw_enabled, list):
+        for item in raw_enabled:
+            if isinstance(item, str) and item and item not in enabled:
+                enabled.append(item)
+
+    raw_default = data.get("default")
+    default = raw_default if isinstance(raw_default, str) and raw_default else None
+
+    return Config(
+        default=default,
+        enabled=enabled,
+        search_cache_ttl=_read_int(settings, "search_cache_ttl", DEFAULT_SEARCH_CACHE_TTL),
+        search_limit=_read_int(settings, "search_limit", DEFAULT_SEARCH_LIMIT),
+        auto_confirm=_read_bool(settings, "auto_confirm", DEFAULT_AUTO_CONFIRM),
+        history_enabled=_read_bool(settings, "history_enabled", DEFAULT_HISTORY_ENABLED),
+    )
+
+
+def save_config(config: Config) -> Path:
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    data: dict[str, object] = {}
+    if config.default:
+        data["default"] = config.default
+    data["enabled"] = config.enabled
+    data["settings"] = {
+        "search_cache_ttl": config.search_cache_ttl,
+        "search_limit": config.search_limit,
+        "auto_confirm": config.auto_confirm,
+        "history_enabled": config.history_enabled,
+    }
+
+    try:
+        import tomli_w
+
+        body = "# luna 配置文件，可用 luna config 查看和修改\n" + tomli_w.dumps(data)
+        path.write_text(body, encoding="utf-8")
+    except OSError as exc:
+        raise LunaError(f"无法写入配置文件 {path}：{exc}") from exc
+    return path

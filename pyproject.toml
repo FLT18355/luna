@@ -1,0 +1,25 @@
+[project]
+name = "luna"
+version = "0.1.3"
+description = "统一多个包管理器的命令行工具"
+readme = "README.md"
+authors = [
+    { name = "FLT18355", email = "cm18750724707a@outlook.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "rich>=15.0.0",
+    "tomli-w>=1.2.0",
+    "typer>=0.32.0",
+]
+
+[project.scripts]
+luna = "luna:main"
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
