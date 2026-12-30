@@ -1,6 +1,6 @@
 [project]
 name = "luna"
-version = "0.1.3"
+version = "0.1.4"
 description = "统一多个包管理器的命令行工具"
 readme = "README.md"
 authors = [
@@ -12,6 +12,11 @@ dependencies = [
     "tomli-w>=1.2.0",
     "typer>=0.32.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/FLT18355/luna"
+Repository = "https://github.com/FLT18355/luna"
+Issues = "https://github.com/FLT18355/luna/issues"
 
 [project.scripts]
 luna = "luna:main"

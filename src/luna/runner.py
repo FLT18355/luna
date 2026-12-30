@@ -20,8 +20,22 @@ C_LOCALE_ENV = {
     "LANGUAGE": "C",
 }
 
-# 查询类命令的超时时间（秒）；避免网络受限时卡住整个命令或后台刷新
-OUTDATED_TIMEOUT = 15.0
+# 查询类命令的默认超时时间（秒）；避免网络受限时卡住整个命令或后台刷新
+DEFAULT_OUTDATED_TIMEOUT = 15.0
+OUTDATED_TIMEOUT = DEFAULT_OUTDATED_TIMEOUT
+
+
+def outdated_timeout() -> float | None:
+    """从配置读取更新检查超时（秒）；0 表示不限制。"""
+    try:
+        from luna.config import load_config
+
+        value = load_config().outdated_timeout
+    except LunaError:
+        return DEFAULT_OUTDATED_TIMEOUT
+    if value <= 0:
+        return None
+    return float(value)
 
 _active_lock = threading.Lock()
 _active_processes: set[subprocess.Popen[str]] = set()
@@ -93,8 +107,18 @@ def _ask_confirm(count: int) -> bool:
     return answer.strip().lower() in {"y", "yes"}
 
 
-def execute(commands: list[Command], *, dry_run: bool = False, ask: bool = False) -> None:
-    """依次执行命令；dry_run 只打印，ask 在交互终端里先确认。"""
+def execute(
+    commands: list[Command],
+    *,
+    dry_run: bool = False,
+    ask: bool = False,
+    continue_on_error: bool = False,
+) -> None:
+    """依次执行命令；dry_run 只打印，ask 在交互终端里先确认。
+
+    continue_on_error 为 True 时，单条命令失败会提示并继续执行其余命令，
+    最后再抛出汇总错误；默认仍然是遇到失败立即停止。
+    """
     if not commands:
         return
     for command in commands:
@@ -109,21 +133,34 @@ def execute(commands: list[Command], *, dry_run: bool = False, ask: bool = False
     if ask and _can_prompt() and not _ask_confirm(len(commands)):
         raise LunaError("已取消，没有执行任何命令。")
 
+    failures: list[str] = []
     for command in commands:
-        argv = command.resolved_argv()
         try:
-            completed = subprocess.run(argv, check=False)
-        except FileNotFoundError as exc:
-            raise LunaError(f"找不到可执行文件：{argv[0]}") from exc
-        except PermissionError as exc:
-            raise LunaError(f"没有权限执行：{shlex.join(argv)}") from exc
-        except OSError as exc:
-            raise LunaError(f"无法执行命令 {shlex.join(argv)}：{exc}") from exc
-        if completed.returncode != 0:
-            raise LunaError(f"命令执行失败（退出码 {completed.returncode}）：{shlex.join(argv)}")
+            argv = command.resolved_argv()
+            try:
+                completed = subprocess.run(argv, check=False)
+            except FileNotFoundError as exc:
+                raise LunaError(f"找不到可执行文件：{argv[0]}") from exc
+            except PermissionError as exc:
+                raise LunaError(f"没有权限执行：{shlex.join(argv)}") from exc
+            except OSError as exc:
+                raise LunaError(f"无法执行命令 {shlex.join(argv)}：{exc}") from exc
+            if completed.returncode != 0:
+                raise LunaError(f"命令执行失败（退出码 {completed.returncode}）：{shlex.join(argv)}")
+        except LunaError as exc:
+            if not continue_on_error:
+                raise
+            failures.append(str(exc))
+            from luna.theme import error
+
+            error(f"已跳过：{exc}")
+            continue
         from luna.history import record_command
 
         record_command(argv)
+
+    if failures:
+        raise LunaError(f"有 {len(failures)} 条命令执行失败，其余命令已继续执行。")
 
     from luna.theme import success
 

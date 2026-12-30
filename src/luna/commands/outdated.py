@@ -105,7 +105,7 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """检查可升级的包。
 
-        支持检查更新的管理器：pacman、paru、yay、apt、brew、npm、uv、mise。
+        支持检查更新的管理器：pacman、paru、yay、apt、brew、npm、bun、uv、mise。
         具体能列出多少更新取决于管理器自身的元数据是否已刷新。
 
         [dim]示例：[/dim]

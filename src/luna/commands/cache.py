@@ -265,4 +265,4 @@ def cache_purge_cmd(
 
     info(f"目标管理器：{'、'.join(mgr.name for mgr in targets)}")
     yes = yes or load_config().auto_confirm
-    execute(pending, dry_run=dry_run, ask=not yes)
+    execute(pending, dry_run=dry_run, ask=not yes, continue_on_error=True)

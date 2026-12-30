@@ -9,7 +9,7 @@ from luna.managers._web import npm_search
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import OUTDATED_TIMEOUT, Command, capture
+from luna.runner import Command, capture, outdated_timeout
 
 
 def parse_npm_list_json(output: str) -> list[InstalledPackage]:
@@ -85,7 +85,7 @@ class NpmManager(PackageManager):
         # npm outdated 在有可升级包时返回码为 1，因此只检查 stdout 是否有 JSON
         completed = capture(
             [self.executable, "outdated", "-g", "--json"],
-            timeout=OUTDATED_TIMEOUT,
+            timeout=outdated_timeout(),
             raise_on_timeout=True,
         )
         if not completed.stdout.strip():

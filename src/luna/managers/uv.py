@@ -8,7 +8,7 @@ from luna.managers._parsers import parse_uv_outdated, parse_uv_tool_list
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage
 from luna.registry import register
-from luna.runner import OUTDATED_TIMEOUT, Command, capture
+from luna.runner import Command, capture, outdated_timeout
 
 
 @register
@@ -50,7 +50,7 @@ class UvManager(PackageManager):
     def outdated(self) -> list[OutdatedPackage]:
         completed = capture(
             [self.executable, "tool", "list", "--outdated", "--show-version-specifiers"],
-            timeout=OUTDATED_TIMEOUT,
+            timeout=outdated_timeout(),
             raise_on_timeout=True,
         )
         if completed.returncode != 0:

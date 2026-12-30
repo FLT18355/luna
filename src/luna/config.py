@@ -11,6 +11,7 @@ from luna.paths import config_dir
 
 DEFAULT_SEARCH_CACHE_TTL = 600
 DEFAULT_SEARCH_LIMIT = 30
+DEFAULT_OUTDATED_TIMEOUT = 15
 DEFAULT_AUTO_CONFIRM = False
 DEFAULT_HISTORY_ENABLED = True
 
@@ -19,6 +20,7 @@ CONFIG_KEYS = (
     "enabled",
     "search_cache_ttl",
     "search_limit",
+    "outdated_timeout",
     "auto_confirm",
     "history_enabled",
 )
@@ -26,15 +28,27 @@ SETTABLE_KEYS = (
     "default",
     "search_cache_ttl",
     "search_limit",
+    "outdated_timeout",
     "auto_confirm",
     "history_enabled",
 )
 SETTINGS_KEYS = (
     "search_cache_ttl",
     "search_limit",
+    "outdated_timeout",
     "auto_confirm",
     "history_enabled",
 )
+
+CONFIG_COMMENTS = {
+    "default": "# 默认包管理器（推荐用 luna use 或 luna config set default 修改）",
+    "enabled": "# 已纳入 luna 的管理器列表（推荐用 luna use 管理）",
+    "search_cache_ttl": "# 搜索缓存有效期（秒），0 表示禁用缓存",
+    "search_limit": "# luna search 默认显示的结果条数，0 表示不限制",
+    "outdated_timeout": "# 检查可升级包的默认超时（秒），0 表示不限制",
+    "auto_confirm": "# 执行修改操作前是否自动确认（相当于默认 -y）",
+    "history_enabled": "# 是否记录实际执行的底层命令历史",
+}
 
 
 @dataclass
@@ -43,6 +57,7 @@ class Config:
     enabled: list[str] = field(default_factory=list)
     search_cache_ttl: int = DEFAULT_SEARCH_CACHE_TTL
     search_limit: int = DEFAULT_SEARCH_LIMIT
+    outdated_timeout: int = DEFAULT_OUTDATED_TIMEOUT
     auto_confirm: bool = DEFAULT_AUTO_CONFIRM
     history_enabled: bool = DEFAULT_HISTORY_ENABLED
 
@@ -83,6 +98,15 @@ def parse_bool(value: str) -> bool:
     raise LunaError(f"无法将 {value!r} 解析为布尔值（可用：true / false）。")
 
 
+def normalize_config_key(key: str) -> str:
+    """允许配置项带 settings. 前缀，例如 settings.search_limit。"""
+    if key.startswith("settings."):
+        candidate = key[len("settings.") :]
+        if candidate in SETTINGS_KEYS:
+            return candidate
+    return key
+
+
 def config_value(
     config: Config,
     key: str,
@@ -90,6 +114,7 @@ def config_value(
     detect_default: Callable[[], str] | None = None,
 ) -> str:
     """把配置项转换成 config get 输出的纯文本；快速路径也会复用这里。"""
+    key = normalize_config_key(key)
     if key == "default":
         if config.default:
             return config.default
@@ -103,7 +128,7 @@ def config_value(
             return ""
     if key == "enabled":
         return ",".join(config.enabled)
-    if key in {"search_cache_ttl", "search_limit"}:
+    if key in {"search_cache_ttl", "search_limit", "outdated_timeout"}:
         return str(getattr(config, key))
     if key in {"auto_confirm", "history_enabled"}:
         return "true" if getattr(config, key) else "false"
@@ -143,6 +168,7 @@ def load_config() -> Config:
         enabled=enabled,
         search_cache_ttl=_read_int(settings, "search_cache_ttl", DEFAULT_SEARCH_CACHE_TTL),
         search_limit=_read_int(settings, "search_limit", DEFAULT_SEARCH_LIMIT),
+        outdated_timeout=_read_int(settings, "outdated_timeout", DEFAULT_OUTDATED_TIMEOUT),
         auto_confirm=_read_bool(settings, "auto_confirm", DEFAULT_AUTO_CONFIRM),
         history_enabled=_read_bool(settings, "history_enabled", DEFAULT_HISTORY_ENABLED),
     )
@@ -159,6 +185,7 @@ def save_config(config: Config) -> Path:
     data["settings"] = {
         "search_cache_ttl": config.search_cache_ttl,
         "search_limit": config.search_limit,
+        "outdated_timeout": config.outdated_timeout,
         "auto_confirm": config.auto_confirm,
         "history_enabled": config.history_enabled,
     }
@@ -166,8 +193,15 @@ def save_config(config: Config) -> Path:
     try:
         import tomli_w
 
-        body = "# luna 配置文件，可用 luna config 查看和修改\n" + tomli_w.dumps(data)
-        path.write_text(body, encoding="utf-8")
+        body = tomli_w.dumps(data)
+        lines = ["# luna 配置文件，可用 luna config 查看和修改"]
+        for line in body.splitlines():
+            for key, comment in CONFIG_COMMENTS.items():
+                if line.startswith(f"{key} ="):
+                    lines.append(comment)
+                    break
+            lines.append(line)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     except OSError as exc:
         raise LunaError(f"无法写入配置文件 {path}：{exc}") from exc
     return path

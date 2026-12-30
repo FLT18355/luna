@@ -5,6 +5,7 @@
 ## 特性
 
 - 用一个命令完成 `install` / `uninstall` / `search` / `update` / `upgrade` / `list` / `info` / `outdated` 等操作
+- 更新检查支持 pacman / AUR 助手 / apt / brew / npm / bun / uv / mise，并可通过配置调整检查超时
 - 用 `管理器:包` 前缀临时指定包管理器，例如 `luna i bun:@scope/pkg@1.0.0 -g --trust`
 - 支持 `uv`（uv tool）和 `mise`（版本/工具管理），`mise` 的带冒号标识符可原样透传
 - 用 `luna use <管理器>` 把包管理器纳入 luna，并设为默认管理器
@@ -138,13 +139,15 @@ luna history
 
 `luna outdated` 检查默认管理器；`-m <管理器>` 指定管理器；`--all` 检查所有当前可用且支持检查更新的管理器，并在表格中显示管理器列。
 
-支持检查更新的管理器：`pacman`、`paru`、`yay`、`apt`、`brew`、`npm`、`uv`、`mise`。
+支持检查更新的管理器：`pacman`、`paru`、`yay`、`apt`、`brew`、`npm`、`bun`、`uv`、`mise`。
 
 - 系统包管理器的结果取决于本地索引是否已刷新，可先执行 `luna update`
 - `uv` 读取 `uv tool list --outdated --show-version-specifiers`
 - `mise` 读取 `mise outdated --json`
 - `npm` 读取全局包的 `npm outdated -g --json`
+- `bun` 读取全局包的 `bun outdated -g`
 - 每次实时检查后会把结果写入 `~/.cache/luna/outdated.json`，`luna outdated --cached`（可配合 `-m` / `--all`）可以立即查看最近一次的结果，不重新运行底层命令
+- 默认单个管理器的检查超时为 15 秒，可用 `luna config set outdated_timeout <秒>` 调整，`0` 表示不限制
 - 表格下方会给出升级示例，例如 `luna upgrade -m uv ruff`
 
 ### history 的行为
@@ -167,7 +170,7 @@ luna history
 | `brew` | 系统 | Homebrew | 安装、卸载、搜索、刷新索引、升级、列表、信息、检查更新、清缓存 |
 | `flatpak` | 通用 | Flatpak 应用 | 安装、卸载、搜索、刷新元数据、升级、列表、信息、清缓存 |
 | `snap` | 通用 | Snap 应用 | 安装、卸载、搜索、升级、列表、信息 |
-| `bun` | JS | Bun（npm 兼容，搜索走 npm registry） | 安装、卸载、搜索、升级、列表、信息、清缓存 |
+| `bun` | JS | Bun（npm 兼容，搜索走 npm registry） | 安装、卸载、搜索、升级、列表、信息、检查更新、清缓存 |
 | `npm` | JS | Node.js 包管理 | 安装、卸载、搜索、升级、列表、信息、检查更新、清缓存 |
 | `pnpm` | JS | Node.js（pnpm） | 安装、卸载、搜索、升级、列表、信息、清缓存 |
 | `yarn` | JS | Yarn（Node.js） | 安装、卸载、搜索、升级、列表、信息、清缓存 |
@@ -198,9 +201,15 @@ enabled = [
 ]
 
 [settings]
+# 搜索缓存有效期（秒），0 表示禁用缓存
 search_cache_ttl = 600
+# luna search 默认显示的结果条数，0 表示不限制
 search_limit = 30
+# 检查可升级包的默认超时（秒），0 表示不限制
+outdated_timeout = 15
+# 执行修改操作前是否自动确认（相当于默认 -y）
 auto_confirm = false
+# 是否记录实际执行的底层命令历史
 history_enabled = true
 ```
 
@@ -210,16 +219,18 @@ history_enabled = true
 | `enabled` | `[]` | 已纳入 luna 的管理器列表（推荐用 `luna use` 管理，不能直接 `config set`） |
 | `settings.search_cache_ttl` | `600` | 搜索缓存有效期（秒），`0` 表示禁用缓存 |
 | `settings.search_limit` | `30` | `luna search` 默认显示的结果条数，`0` 表示不限制；`-n/--limit` 可临时覆盖 |
-| `settings.auto_confirm` | `false` | 为 `true` 时，install / uninstall / upgrade 自动加上确认选项（相当于默认 `-y`） |
+| `settings.outdated_timeout` | `15` | `outdated` / 后台刷新检查单个管理器的超时（秒），`0` 表示不限制 |
+| `settings.auto_confirm` | `false` | 为 `true` 时，install / uninstall / upgrade / update / cache purge 自动加上确认选项（相当于默认 `-y`） |
 | `settings.history_enabled` | `true` | 是否记录实际执行的底层命令历史 |
 
-`luna config` 显示当前配置；`luna config get <键>` 输出纯文本（`true` / `false`、逗号分隔的 `enabled` 等），适合脚本使用；`luna config set <键> <值>` 修改配置：
+`luna config` 显示当前配置；`luna config get <键>` 输出纯文本（`true` / `false`、逗号分隔的 `enabled` 等），适合脚本使用；`luna config set <键> <值>` 修改配置。配置项也可以带上 `settings.` 前缀，例如 `luna config get settings.search_limit`：
 
 ```bash
 luna config get default
 luna config set default pacman
 luna config set search_cache_ttl 300
 luna config set search_limit 20
+luna config set outdated_timeout 30
 luna config set auto_confirm true
 luna config set history_enabled false
 ```
@@ -245,7 +256,7 @@ luna 自己的缓存位于 `~/.cache/luna/`（遵循 `XDG_CACHE_HOME`）：
 
 - `luna cache` 查看 luna 自身缓存概况和可清理的包管理器，`luna cache list` 查看搜索缓存条目
 - `luna cache clear` 清空 luna 的全部缓存（搜索、探测、版本和更新检查）
-- `luna cache purge [管理器...]` 调用各个包管理器自己的缓存清理命令；不指定管理器或使用 `--all` 时清理全部当前可用且支持清理的管理器，也可以只指定几个（如 `luna cache purge pacman uv`）；支持 `--dry-run` 预览命令和 `-y` 跳过确认
+- `luna cache purge [管理器...]` 调用各个包管理器自己的缓存清理命令；不指定管理器或使用 `--all` 时清理全部当前可用且支持清理的管理器，也可以只指定几个（如 `luna cache purge pacman uv`）；支持 `--dry-run` 预览命令和 `-y` 跳过确认。某条命令失败时会提示并继续执行其余管理器的清理命令，最后再汇总失败
   - 例如 pacman：`sudo pacman -Sc --noconfirm`、apt：`sudo apt-get clean`、brew：`brew cleanup`、npm：`npm cache clean --force`、pnpm：`pnpm store prune`、yarn：`yarn cache clean`、bun：`bun pm cache rm`、uv：`uv cache clean`、mise：`mise cache clear`、pipx：`pipx cache purge`、flatpak：`sudo flatpak repair`、dnf：`sudo dnf clean all`
   - `cargo` 在稳定版没有手动清理全局缓存的命令（会自动清理未使用的缓存），`snap` 也没有内置缓存清理命令，因此这两个管理器不支持 `cache_clean`，会在 `luna cache` 中标注
 - `luna managers --refresh` 可以忽略版本缓存重新探测管理器版本

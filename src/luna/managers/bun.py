@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from luna.managers._parsers import parse_bun_ls
+from luna.errors import LunaError
+from luna.managers._parsers import parse_bun_ls, parse_bun_outdated
 from luna.managers._web import npm_search
 from luna.managers.base import PackageManager
-from luna.models import InstalledPackage, InstallOptions, SearchResult
+from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import Command, capture
+from luna.runner import Command, capture, outdated_timeout
 
 
 @register
@@ -20,7 +21,9 @@ class BunManager(PackageManager):
     supports_global = True
     supports_dev = True
     supports_trust = True
-    capabilities = frozenset({"install", "uninstall", "search", "upgrade", "list", "info", "cache_clean"})
+    capabilities = frozenset(
+        {"install", "uninstall", "search", "upgrade", "list", "info", "cache_clean", "outdated"}
+    )
 
     def install(self, packages: list[str], opts: InstallOptions) -> list[Command]:
         args = ["add"]
@@ -61,6 +64,19 @@ class BunManager(PackageManager):
 
     def info(self, packages: list[str]) -> list[Command]:
         return [self.cmd("info", *packages)]
+
+    def outdated(self) -> list[OutdatedPackage]:
+        completed = capture(
+            [self.executable, "outdated", "-g"],
+            timeout=outdated_timeout(),
+            raise_on_timeout=True,
+        )
+        if not completed.stdout.strip():
+            if completed.returncode != 0 and completed.stderr.strip():
+                detail = completed.stderr.strip().splitlines()[-1]
+                raise LunaError(f"bun outdated 失败：{detail}")
+            return []
+        return parse_bun_outdated(completed.stdout)
 
     def cache_clean(self) -> list[Command]:
         return [self.cmd("pm", "cache", "rm")]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 
 def _daemon_interval(args: list[str]) -> int:
@@ -130,10 +130,15 @@ def main() -> None:
             return
     if len(args) == 3 and args[:2] == ["config", "get"]:
         try:
-            from luna.config import CONFIG_KEYS, config_value, load_config
+            from luna.config import (
+                CONFIG_KEYS,
+                config_value,
+                load_config,
+                normalize_config_key,
+            )
             from luna.errors import LunaError
 
-            key = args[2]
+            key = normalize_config_key(args[2])
             if key in CONFIG_KEYS:
                 config = load_config()
                 if key == "default" and not config.default:

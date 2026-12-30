@@ -10,7 +10,7 @@ from luna.managers._parsers import (
 from luna.managers.base import PackageManager
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import OUTDATED_TIMEOUT, Command, capture
+from luna.runner import Command, capture, outdated_timeout
 
 
 @register
@@ -60,7 +60,7 @@ class AptManager(PackageManager):
     def outdated(self) -> list[OutdatedPackage]:
         completed = capture(
             ["apt", "list", "--upgradable"],
-            timeout=OUTDATED_TIMEOUT,
+            timeout=outdated_timeout(),
             raise_on_timeout=True,
         )
         if completed.returncode != 0:

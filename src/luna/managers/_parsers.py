@@ -255,6 +255,29 @@ def parse_npm_outdated_json(output: str) -> list[OutdatedPackage]:
     return packages
 
 
+def parse_bun_outdated(output: str) -> list[OutdatedPackage]:
+    """解析 ``bun outdated -g`` 的表格输出。"""
+    packages: list[OutdatedPackage] = []
+    ansi_pattern = re.compile(r"\x1b\[[0-9;]*m")
+    for raw in output.splitlines():
+        line = ansi_pattern.sub("", raw).strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 4:
+            continue
+        name, current, update, latest = cells[:4]
+        if not name or name.lower() == "package":
+            continue
+        if all(not cell or set(cell) <= {"-", " "} for cell in cells):
+            continue
+        extra = f"update {update}" if update and update != latest else ""
+        packages.append(
+            OutdatedPackage(name=name, current=current, latest=latest or update, extra=extra)
+        )
+    return packages
+
+
 def parse_mise_outdated_json(output: str) -> list[OutdatedPackage]:
     """解析 ``mise outdated --json`` 的输出。"""
     try:

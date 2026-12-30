@@ -15,6 +15,7 @@ from luna.config import (
     config_path,
     config_value,
     load_config,
+    normalize_config_key,
     parse_bool,
     save_config,
 )
@@ -69,6 +70,13 @@ def render_config() -> None:
         "搜索结果上限",
         Text(f"{config.search_limit} 条" if config.search_limit > 0 else "不限制", style="luna.desc"),
     )
+    table.add_row(
+        "更新检查超时",
+        Text(
+            f"{config.outdated_timeout} 秒" if config.outdated_timeout > 0 else "不限制",
+            style="luna.desc",
+        ),
+    )
     table.add_row("自动确认", Text(_on_off(config.auto_confirm), style="luna.desc"))
     table.add_row("记录操作历史", Text(_on_off(config.history_enabled), style="luna.desc"))
 
@@ -108,8 +116,12 @@ def config_set_cmd(
     [luna.pkg]luna config set default pacman[/]
     [luna.pkg]luna config set search_cache_ttl 300[/]
     [luna.pkg]luna config set search_limit 20[/]
+    [luna.pkg]luna config set outdated_timeout 30[/]
     [luna.pkg]luna config set auto_confirm true[/]
+
+    配置项也可以带上 settings. 前缀（如 settings.search_limit）。
     """
+    key = normalize_config_key(key)
     config = load_config()
 
     if key == "default":
@@ -120,7 +132,7 @@ def config_set_cmd(
         success(f"默认包管理器已设置为 {cls.name}。")
         if not cls.available():
             warn(f"当前未检测到 {cls.name}（找不到命令 {cls.executable}），安装后即可使用。")
-    elif key in {"search_cache_ttl", "search_limit"}:
+    elif key in {"search_cache_ttl", "search_limit", "outdated_timeout"}:
         try:
             number = int(value)
         except ValueError as exc:
@@ -131,9 +143,12 @@ def config_set_cmd(
         save_config(config)
         if key == "search_cache_ttl":
             success(f"搜索缓存有效期已设置为 {number} 秒。")
-        else:
+        elif key == "search_limit":
             message = f"搜索结果上限已设置为 {number} 条。"
             success(message if number > 0 else "搜索结果上限已设置为不限制。")
+        else:
+            message = f"更新检查超时已设置为 {number} 秒。"
+            success(message if number > 0 else "更新检查超时已设置为不限制。")
     elif key in {"auto_confirm", "history_enabled"}:
         flag = parse_bool(value)
         setattr(config, key, flag)

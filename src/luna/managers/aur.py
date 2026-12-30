@@ -7,7 +7,7 @@ from luna.managers.base import PackageManager
 from luna.managers.pacman import pacman_root_args, parse_pacman_qe
 from luna.models import InstalledPackage, InstallOptions, OutdatedPackage, SearchResult
 from luna.registry import register
-from luna.runner import OUTDATED_TIMEOUT, Command, capture
+from luna.runner import Command, capture, outdated_timeout
 
 
 class AurHelperManager(PackageManager):
@@ -53,7 +53,7 @@ class AurHelperManager(PackageManager):
     def outdated(self) -> list[OutdatedPackage]:
         completed = capture(
             [self.executable, "-Qu"],
-            timeout=OUTDATED_TIMEOUT,
+            timeout=outdated_timeout(),
             raise_on_timeout=True,
         )
         if completed.returncode != 0:
