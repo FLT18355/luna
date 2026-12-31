@@ -27,7 +27,12 @@ from luna.skills.frontmatter import (
     SkillMeta,
     read_skill_meta,
 )
-from luna.skills.locations import installed_skill_names, skills_root
+from luna.skills.locations import (
+    SkillScope,
+    global_scope,
+    installed_skill_names,
+    project_scope,
+)
 from luna.skills.lock import LockEntry, SkillLock, load_lock, now_iso, save_lock
 from luna.skills.sources import (
     DiscoveredSkill,
@@ -42,7 +47,7 @@ from luna.skills.sources import (
 
 @dataclass
 class InstalledSkill:
-    """已安装在全局共享目录中的一个 skill。"""
+    """已安装在共享目录（全局或项目）中的一个 skill。"""
 
     name: str
     path: Path
@@ -50,6 +55,7 @@ class InstalledSkill:
     error: str = ""
     lock: LockEntry | None = None
     linked_agents: list[str] = field(default_factory=list)
+    scope: str = "global"
 
     @property
     def valid(self) -> bool:
@@ -59,6 +65,7 @@ class InstalledSkill:
         data: dict[str, object] = {
             "name": self.name,
             "path": str(self.path),
+            "scope": self.scope,
             "valid": self.valid,
             "description": self.meta.description if self.meta else "",
             "version": self.meta.version if self.meta else "",
@@ -100,12 +107,14 @@ class SkillActionResult:
     path: str = ""
     linked: list[str] = field(default_factory=list)
     links: list[LinkOutcome] = field(default_factory=list)
+    scope: str = "global"
 
     def to_dict(self) -> dict[str, object]:
         data: dict[str, object] = {
             "name": self.name,
             "status": self.status,
             "message": self.message,
+            "scope": self.scope,
             "source": self.source,
             "oldCommit": self.old_commit,
             "newCommit": self.new_commit,
@@ -119,12 +128,13 @@ class SkillActionResult:
         return data
 
 
-def list_installed() -> list[InstalledSkill]:
-    """列出 ~/.agents/skills 下的所有 skills（含无效项）。"""
-    root = skills_root()
+def list_installed(scope: SkillScope | None = None) -> list[InstalledSkill]:
+    """列出指定作用域（全局或项目）下的所有 skills（含无效项）。"""
+    target = scope or global_scope()
+    root = target.root
     if not root.is_dir():
         return []
-    lock = load_lock()
+    lock = load_lock(scope=target)
     result: list[InstalledSkill] = []
     try:
         entries = sorted(root.iterdir(), key=lambda item: item.name)
@@ -151,32 +161,36 @@ def list_installed() -> list[InstalledSkill]:
                 meta=meta,
                 error=error,
                 lock=lock.get(entry.name),
-                linked_agents=linked_agents(entry.name),
+                linked_agents=linked_agents(entry.name, target),
+                scope=target.kind,
             )
         )
     return result
 
 
-def get_installed(name: str) -> InstalledSkill:
-    """按名称读取已安装的 skill；找不到时给出相近名称建议。"""
-    for skill in list_installed():
+def get_installed(name: str, scope: SkillScope | None = None) -> InstalledSkill:
+    """按名称读取作用域内已安装的 skill；找不到时给出相近名称建议。"""
+    target = scope or global_scope()
+    skills = list_installed(target)
+    for skill in skills:
         if skill.name == name:
             return skill
-    available = [skill.name for skill in list_installed()]
+    available = [skill.name for skill in skills]
     matches = difflib.get_close_matches(name, available, n=1, cutoff=0.5)
     hint = f"，你是不是想找 {matches[0]}？" if matches else ""
     raise LunaError(
-        f"没有找到已安装的 skill：{name}{hint}（已安装：{', '.join(available) or '无'}）"
+        f"没有找到{target.label}已安装的 skill：{name}{hint}"
+        f"（已安装：{', '.join(available) or '无'}）"
     )
 
 
-def search_local(query: str) -> list[InstalledSkill]:
-    """按名称和描述过滤本地已安装的 skills。"""
+def search_local(query: str, scope: SkillScope | None = None) -> list[InstalledSkill]:
+    """按名称和描述过滤作用域内已安装的 skills。"""
     keyword = query.strip().lower()
     if not keyword:
         return []
     matches: list[InstalledSkill] = []
-    for skill in list_installed():
+    for skill in list_installed(scope):
         haystack = " ".join(
             [
                 skill.name,
@@ -358,20 +372,23 @@ def install_candidate(
     tree: SourceTree,
     agents: list[AgentSpec],
     force: bool = False,
+    scope: SkillScope | None = None,
 ) -> SkillActionResult:
     """安装（或覆盖）一个已发现的 skill，并同步 lock 与 agent 链接。"""
+    target = scope or global_scope()
     if not candidate.valid or candidate.meta is None:
         return SkillActionResult(
             name=candidate.name,
             status="failed",
             message=candidate.error or "SKILL.md 无效",
             source=source.source,
+            scope=target.kind,
         )
 
     name = candidate.meta.name
-    root = skills_root()
+    root = target.root
     dest = root / name
-    lock = load_lock()
+    lock = load_lock(scope=target)
     existing = lock.get(name)
     new_hash = skill_folder_hash(tree, candidate)
     existed = dest.is_symlink() or dest.exists()
@@ -386,7 +403,7 @@ def install_candidate(
             commit_same = bool(tree.commit) and existing.commit == tree.commit
             hash_same = bool(new_hash) and existing.skill_folder_hash == new_hash
             if commit_same or (not tree.commit and hash_same):
-                links = link_skill(name, agents, force=False)
+                links = link_skill(name, agents, force=False, scope=target)
                 return SkillActionResult(
                     name=name,
                     status="unchanged",
@@ -395,8 +412,9 @@ def install_candidate(
                     old_commit=existing.commit,
                     new_commit=tree.commit,
                     path=str(dest),
-                    linked=linked_agents(name),
+                    linked=linked_agents(name, target),
                     links=links,
+                    scope=target.kind,
                 )
         return SkillActionResult(
             name=name,
@@ -404,6 +422,7 @@ def install_candidate(
             message="同名 skill 已存在，使用 --force 可覆盖",
             source=existing.source if existing else "",
             path=str(dest),
+            scope=target.kind,
         )
 
     _install_skill_dir(candidate.directory, dest)
@@ -412,7 +431,7 @@ def install_candidate(
     )
     lock.set(name, entry)
     save_lock(lock)
-    links = link_skill(name, agents, force=force)
+    links = link_skill(name, agents, force=force, scope=target)
     return SkillActionResult(
         name=name,
         status="updated" if existed else "installed",
@@ -421,8 +440,9 @@ def install_candidate(
         old_commit=existing.commit if existing else "",
         new_commit=tree.commit,
         path=str(dest),
-        linked=linked_agents(name),
+        linked=linked_agents(name, target),
         links=links,
+        scope=target.kind,
     )
 
 
@@ -432,11 +452,13 @@ def plan_install_preview(
     source: Source,
     tree: SourceTree,
     agents: list[AgentSpec],
+    scope: SkillScope | None = None,
 ) -> SkillActionResult:
     """生成 dry-run 用的预览结果（不修改任何文件）。"""
+    target = scope or global_scope()
     name = candidate.meta.name if candidate.meta else candidate.directory.name
-    dest = skills_root() / name
-    existing = load_lock().get(name)
+    dest = target.root / name
+    existing = load_lock(scope=target).get(name)
     existed = dest.is_symlink() or dest.exists()
     if existed and existing and existing.source == source.source:
         status = "would-update"
@@ -458,17 +480,24 @@ def plan_install_preview(
         new_hash=skill_folder_hash(tree, candidate),
         path=str(dest),
         linked=[spec.key for spec in agents],
+        scope=target.kind,
     )
 
 
-def _resolve_installed_names(names: list[str], *, include_lock: bool = False) -> list[str]:
-    installed = set(installed_skill_names())
-    lock = load_lock() if include_lock else None
+def _resolve_installed_names(
+    names: list[str],
+    *,
+    include_lock: bool = False,
+    scope: SkillScope | None = None,
+) -> list[str]:
+    target = scope or global_scope()
+    installed = set(installed_skill_names(target))
+    lock = load_lock(scope=target) if include_lock else None
     known = set(installed)
     if lock is not None:
         known.update(lock.skills)
     if not known:
-        raise LunaError("当前没有已安装的全局 skills。")
+        raise LunaError(f"当前没有已安装的{target.label} skills。")
     missing = [name for name in names if name not in known]
     if missing:
         suggestions: list[str] = []
@@ -478,7 +507,8 @@ def _resolve_installed_names(names: list[str], *, include_lock: bool = False) ->
                 suggestions.append(f"{name} → {matches[0]}")
         hint = f"（相近：{'、'.join(suggestions)}）" if suggestions else ""
         raise LunaError(
-            f"没有找到已安装的 skill：{', '.join(missing)}{hint}；可用：{', '.join(sorted(known))}"
+            f"没有找到{target.label}已安装的 skill：{', '.join(missing)}{hint}；"
+            f"可用：{', '.join(sorted(known))}"
         )
     return list(dict.fromkeys(names))
 
@@ -488,20 +518,24 @@ def remove_skills(
     *,
     all_flag: bool = False,
     dry_run: bool = False,
+    scope: SkillScope | None = None,
 ) -> list[SkillActionResult]:
-    """删除全局 skills、对应 agent 软链接和 lock 记录。"""
-    lock = load_lock()
+    """删除指定作用域的 skills、对应 agent 软链接和 lock 记录。"""
+    target = scope or global_scope()
+    lock = load_lock(scope=target)
     if all_flag:
-        targets = sorted(set(installed_skill_names()) | set(lock.skills))
+        targets = sorted(set(installed_skill_names(target)) | set(lock.skills))
         if not targets:
-            raise LunaError("当前没有已安装的全局 skills。")
+            raise LunaError(f"当前没有已安装的{target.label} skills。")
     else:
         if not names:
             raise LunaError("请指定要移除的 skill 名称，或使用 --all 移除全部。")
-        targets = _resolve_installed_names(names, include_lock=True)
+        targets = _resolve_installed_names(
+            names, include_lock=True, scope=target
+        )
 
-    root = skills_root()
-    all_agents = list(agent_specs().values())
+    root = target.root
+    all_agents = list(agent_specs(scope=target).values())
     results: list[SkillActionResult] = []
     changed_lock = False
     for name in targets:
@@ -516,10 +550,11 @@ def remove_skills(
                     message="将移除",
                     path=str(path),
                     source=entry_source,
+                    scope=target.kind,
                 )
             )
             continue
-        links = unlink_skill(name, all_agents)
+        links = unlink_skill(name, all_agents, scope=target)
         if path.is_symlink() or path.exists():
             _remove_path(path)
         if lock.remove(name):
@@ -532,6 +567,7 @@ def remove_skills(
                 path=str(path),
                 source=entry_source,
                 links=links,
+                scope=target.kind,
             )
         )
     if changed_lock and not dry_run:
@@ -581,8 +617,10 @@ def _find_entry_candidate(
     return None
 
 
-def _agents_for_names(keys: list[str]) -> list[AgentSpec]:
-    specs = agent_specs()
+def _agents_for_names(
+    keys: list[str], scope: SkillScope | None = None
+) -> list[AgentSpec]:
+    specs = agent_specs(scope)
     return [specs[key] for key in keys if key in specs]
 
 
@@ -609,12 +647,14 @@ def update_skills(
     names: list[str] | None = None,
     *,
     apply: bool = True,
+    scope: SkillScope | None = None,
 ) -> list[SkillActionResult]:
-    """检查并更新已安装的 skills（不指定名称时更新全部有来源的 skills）。
+    """检查并更新指定作用域内已安装的 skills（喵~）。
 
     apply=False 时只检查不写入，用于 --check / --dry-run。
     """
-    lock = load_lock()
+    target = scope or global_scope()
+    lock = load_lock(scope=target)
     if not lock.skills:
         return []
     target_names = resolve_update_names(lock, names)
@@ -631,7 +671,7 @@ def update_skills(
         groups.setdefault(key, []).append(name)
 
     results: dict[str, SkillActionResult] = {}
-    root = skills_root()
+    root = target.root
     lock_changed = False
 
     for group_names in groups.values():
@@ -649,6 +689,7 @@ def update_skills(
                         message=str(exc),
                         source=entry.source,
                         old_commit=entry.commit,
+                        scope=target.kind,
                     )
                 continue
             all_current = all(
@@ -670,6 +711,7 @@ def update_skills(
                         old_commit=entry.commit,
                         new_commit=latest,
                         path=str(root / name),
+                        scope=target.kind,
                     )
                 continue
         try:
@@ -685,6 +727,7 @@ def update_skills(
                             message=f"上游已不存在该 skill（原路径 {entry.skill_path or '-'}）",
                             source=entry.source,
                             old_commit=entry.commit,
+                            scope=target.kind,
                         )
                         continue
                     if not candidate.valid or candidate.meta is None:
@@ -694,6 +737,7 @@ def update_skills(
                             message=f"上游版本无效：{candidate.error}",
                             source=entry.source,
                             old_commit=entry.commit,
+                            scope=target.kind,
                         )
                         continue
                     dest = root / name
@@ -739,6 +783,7 @@ def update_skills(
                             old_hash=entry.skill_folder_hash,
                             new_hash=new_hash,
                             path=str(dest),
+                            scope=target.kind,
                         )
                         continue
                     if not apply:
@@ -753,6 +798,7 @@ def update_skills(
                             new_commit=tree.commit,
                             old_hash=entry.skill_folder_hash,
                             new_hash=new_hash,
+                            scope=target.kind,
                         )
                         continue
 
@@ -765,13 +811,14 @@ def update_skills(
                     )
                     lock.set(name, updated)
                     lock_changed = True
-                    previously_linked = linked_agents(name)
+                    previously_linked = linked_agents(name, target)
                     links: list[LinkOutcome] = []
                     if previously_linked:
                         links = link_skill(
                             name,
-                            _agents_for_names(previously_linked),
+                            _agents_for_names(previously_linked, target),
                             force=False,
+                            scope=target,
                         )
                     results[name] = SkillActionResult(
                         name=name,
@@ -783,8 +830,9 @@ def update_skills(
                         old_hash=entry.skill_folder_hash,
                         new_hash=new_hash,
                         path=str(dest),
-                        linked=linked_agents(name),
+                        linked=linked_agents(name, target),
                         links=links,
+                        scope=target.kind,
                     )
         except LunaError as exc:
             for name in group_names:
@@ -797,6 +845,7 @@ def update_skills(
                     message=str(exc),
                     source=entry.source,
                     old_commit=entry.commit,
+                    scope=target.kind,
                 )
 
     if lock_changed and apply:
@@ -810,8 +859,9 @@ def init_skill(
     description: str | None = None,
     project: bool = False,
     force: bool = False,
+    scope: SkillScope | None = None,
 ) -> Path:
-    """创建一个新的 SKILL.md 模板。"""
+    """创建一个新的 SKILL.md 模板（全局或项目作用域，喵~）。"""
     clean = name.strip()
     if (
         not clean
@@ -821,7 +871,8 @@ def init_skill(
         raise LunaError(
             "skill 名称只能包含小写字母、数字和连字符，且不能以连字符开头或结尾（1-64 个字符）。"
         )
-    root = Path.cwd() / ".agents" / "skills" if project else skills_root()
+    target = scope or (project_scope() if project else global_scope())
+    root = target.root
     dest = root / clean
     skill_file = dest / "SKILL.md"
     if skill_file.exists() and not force:

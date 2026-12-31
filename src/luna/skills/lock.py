@@ -1,4 +1,8 @@
-"""读写与 skills CLI 兼容的 .skill-lock.json。"""
+"""读写 skills 锁文件。
+
+全局锁文件兼容 skills CLI（npx skills）的 v3 `.skill-lock.json`；
+项目锁文件使用项目根目录的 `skills-lock.json`，兼容其 v2 格式。
+"""
 
 from __future__ import annotations
 
@@ -10,9 +14,11 @@ from pathlib import Path
 from typing import Any
 
 from luna.errors import LunaError
-from luna.skills.locations import lock_path
+from luna.skills.locations import SkillScope, global_scope
 
-CURRENT_VERSION = 3
+GLOBAL_VERSION = 3
+PROJECT_VERSION = 2
+CURRENT_VERSION = GLOBAL_VERSION
 
 
 def now_iso() -> str:
@@ -48,6 +54,7 @@ class LockEntry:
             "sourceUrl",
             "skillPath",
             "skillFolderHash",
+            "computedHash",
             "commit",
             "installedAt",
             "updatedAt",
@@ -60,12 +67,14 @@ class LockEntry:
             value = data.get(key)
             return value if isinstance(value, str) else ""
 
+        # 全局锁用 skillFolderHash，项目锁（npx skills v2）用 computedHash 喵~
+        folder_hash = text("skillFolderHash") or text("computedHash")
         return cls(
             source=text("source"),
             source_type=text("sourceType"),
             source_url=text("sourceUrl"),
             skill_path=text("skillPath"),
-            skill_folder_hash=text("skillFolderHash"),
+            skill_folder_hash=folder_hash,
             commit=text("commit"),
             installed_at=text("installedAt"),
             updated_at=text("updatedAt"),
@@ -74,7 +83,7 @@ class LockEntry:
             extra=extra,
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, project: bool = False) -> dict[str, Any]:
         data: dict[str, Any] = dict(self.extra)
         if self.source:
             data["source"] = self.source
@@ -85,7 +94,9 @@ class LockEntry:
         if self.skill_path:
             data["skillPath"] = self.skill_path
         if self.skill_folder_hash:
-            data["skillFolderHash"] = self.skill_folder_hash
+            data["computedHash" if project else "skillFolderHash"] = (
+                self.skill_folder_hash
+            )
         if self.commit:
             data["commit"] = self.commit
         if self.installed_at:
@@ -101,13 +112,14 @@ class LockEntry:
 
 @dataclass
 class SkillLock:
-    """.skill-lock.json 的内存表示，保留未知的顶层字段。"""
+    """锁文件的内存表示，保留未知的顶层字段。"""
 
     path: Path
-    version: int = CURRENT_VERSION
+    version: int = GLOBAL_VERSION
     skills: dict[str, LockEntry] = field(default_factory=dict)
     dismissed: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    project: bool = False
 
     def get(self, name: str) -> LockEntry | None:
         return self.skills.get(name)
@@ -123,19 +135,37 @@ class SkillLock:
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = dict(self.extra)
-        data["version"] = self.version
+        data["version"] = PROJECT_VERSION if self.project else max(
+            self.version, GLOBAL_VERSION
+        )
         data["skills"] = {
-            name: entry.to_dict() for name, entry in sorted(self.skills.items())
+            name: entry.to_dict(project=self.project)
+            for name, entry in sorted(self.skills.items())
         }
-        data["dismissed"] = self.dismissed
+        if self.project:
+            # 项目锁保持 npx skills 的简洁结构，只在原本存在时保留 dismissed
+            if self.dismissed:
+                data["dismissed"] = self.dismissed
+        else:
+            data["dismissed"] = self.dismissed
         return data
 
 
-def load_lock(path: Path | None = None) -> SkillLock:
+def load_lock(
+    path: Path | None = None,
+    *,
+    scope: SkillScope | None = None,
+) -> SkillLock:
     """读取 lock 文件；不存在时返回空 lock，格式错误时抛出 LunaError。"""
-    target = path or lock_path()
+    if scope is not None:
+        target = path or scope.lock_file
+        project = scope.is_project
+    else:
+        target = path or global_scope().lock_file
+        project = False
+    default_version = PROJECT_VERSION if project else GLOBAL_VERSION
     if not target.exists():
-        return SkillLock(path=target)
+        return SkillLock(path=target, version=default_version, project=project)
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -156,7 +186,12 @@ def load_lock(path: Path | None = None) -> SkillLock:
     dismissed = raw_dismissed if isinstance(raw_dismissed, dict) else {}
 
     raw_version = raw.get("version")
-    version = raw_version if isinstance(raw_version, int) and raw_version > 0 else CURRENT_VERSION
+    if isinstance(raw_version, int) and raw_version > 0:
+        version = raw_version
+    else:
+        version = default_version
+    if not project and version < GLOBAL_VERSION:
+        version = GLOBAL_VERSION
 
     extra = {
         key: value
@@ -165,10 +200,11 @@ def load_lock(path: Path | None = None) -> SkillLock:
     }
     return SkillLock(
         path=target,
-        version=max(version, CURRENT_VERSION) if version < CURRENT_VERSION else version,
+        version=version,
         skills=skills,
         dismissed=dismissed,
         extra=extra,
+        project=project,
     )
 
 

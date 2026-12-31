@@ -1,4 +1,4 @@
-"""skills 命令组：管理全局 skills（安装、更新、搜索、链接等）。"""
+"""skills 命令组：管理全局与项目级 skills（安装、更新、搜索、链接等）。"""
 
 from __future__ import annotations
 
@@ -22,7 +22,12 @@ from luna.skills.agents import (
     sync_links,
     unlink_skill,
 )
-from luna.skills.locations import installed_skill_names, skills_root
+from luna.skills.locations import (
+    SkillScope,
+    global_scope,
+    installed_skill_names,
+    project_scope,
+)
 from luna.skills.lock import load_lock
 from luna.skills.manager import (
     SkillActionResult,
@@ -48,8 +53,10 @@ from luna.theme import console, info, success, warn
 
 skills_app = typer.Typer(
     help=(
-        "管理全局 skills（默认目录 ~/.agents/skills/）：安装、更新、搜索、"
-        "链接到 Claude Code / OpenCode / Codex 等 agent。"
+        "管理全局 skills（~/.agents/skills/）与项目级 skills（.agents/skills/）："
+        "安装、更新、搜索、链接到 Claude Code / OpenCode / Codex 等 agent。\n\n"
+        "默认操作全局 skills；使用 [luna.pkg]-p/--project[/] 管理当前项目，"
+        "或用 [luna.pkg]-g/--global[/] 明确指定全局。"
     ),
     no_args_is_help=False,
     invoke_without_command=True,
@@ -127,6 +134,28 @@ def _link_status_cell(status: str) -> Text:
     return Text(label, style=style)
 
 
+def _resolve_scope(
+    ctx: typer.Context | None,
+    *,
+    project: bool,
+    global_: bool,
+) -> SkillScope:
+    """合并命令选项与父级 --project / --global（喵~）。"""
+    if project and global_:
+        raise LunaError("--project 和 --global 不能同时使用。")
+    if project:
+        return project_scope()
+    if global_:
+        return global_scope()
+    if ctx is not None:
+        obj = ctx.obj
+        if isinstance(obj, dict):
+            scope = obj.get("scope")
+            if isinstance(scope, SkillScope):
+                return scope
+    return global_scope()
+
+
 def _ensure_confirmed(prompt_text: str, *, yes: bool) -> None:
     # 喵~ 非交互环境或 -y / auto_confirm 时直接放行
     if yes or not can_prompt():
@@ -148,12 +177,17 @@ def _new_table(*columns: str) -> Table:
     return table
 
 
-def render_skills_table(skills: list) -> None:
-    """渲染全局 skills 列表。"""
-    root = skills_root()
+def render_skills_table(skills: list, scope: SkillScope | None = None) -> None:
+    """渲染全局或项目 skills 列表（喵~）。"""
+    target = scope or global_scope()
+    root = target.root
+    flag = " --project" if target.is_project else ""
     if not skills:
-        info(f"还没有安装任何全局 skills（目录：{root}）。")
-        info("安装示例：[luna.pkg]luna skills add owner/repo[/]；搜索：[luna.pkg]luna skills search <关键词>[/]")
+        info(f"还没有安装任何{target.label} skills（目录：{root}）。")
+        info(
+            f"安装示例：[luna.pkg]luna skills add owner/repo{flag}[/]；"
+            "搜索：[luna.pkg]luna skills search <关键词>[/]"
+        )
         return
 
     has_version = any(skill.meta and skill.meta.version for skill in skills)
@@ -191,15 +225,17 @@ def render_skills_table(skills: list) -> None:
         table.add_row(*row)
 
     console.print(
-        f"[luna.brand]全局 skills[/] [luna.desc]共 {len(skills)} 个，目录 {root}[/]"
+        f"[luna.brand]{target.label} skills[/] "
+        f"[luna.desc]共 {len(skills)} 个，目录 {root}[/]"
     )
     console.print(table)
     for skill in skills:
         if skill.meta and skill.meta.warning:
             warn(f"{skill.name}：{skill.meta.warning}")
     info(
-        "安装 [luna.pkg]luna skills add <来源>[/]；更新 [luna.pkg]luna skills update[/]；"
-        "查看详情 [luna.pkg]luna skills info <名称>[/]。"
+        f"安装 [luna.pkg]luna skills add <来源>{flag}[/]；"
+        f"更新 [luna.pkg]luna skills update{flag}[/]；"
+        f"查看详情 [luna.pkg]luna skills info <名称>{flag}[/]。"
     )
 
 
@@ -355,37 +391,58 @@ def _skill_files(path, *, limit: int = 100) -> list[str]:
 @skills_app.callback(invoke_without_command=True)
 def skills_root_callback(
     ctx: typer.Context,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="操作当前项目的 .agents/skills/ 与 skills-lock.json"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="操作全局 skills（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="不带子命令时以 JSON 输出已安装的 skills"),
     ] = False,
 ) -> None:
-    """不带子命令时列出已安装的全局 skills。"""
+    """不带子命令时列出已安装的 skills（默认全局，可用 -p 切到当前项目）。"""
+    scope = _resolve_scope(None, project=project, global_=global_)
+    ctx.obj = {"scope": scope}
     if ctx.invoked_subcommand is None:
-        skills = list_installed()
+        skills = list_installed(scope)
         if json_output:
             _echo_json([skill.to_dict() for skill in skills])
             return
-        render_skills_table(skills)
+        render_skills_table(skills, scope)
 
 
 @add_command(skills_app, "list", ("ls",))
 def skills_list_cmd(
+    ctx: typer.Context,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="列出当前项目的 skills"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="列出全局 skills（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="以 JSON 输出，方便脚本处理"),
     ] = False,
 ) -> None:
-    """列出已安装的全局 skills。"""
-    skills = list_installed()
+    """列出已安装的 skills（默认全局，-p 查看当前项目）。"""
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    skills = list_installed(scope)
     if json_output:
         _echo_json([skill.to_dict() for skill in skills])
         return
-    render_skills_table(skills)
+    render_skills_table(skills, scope)
 
 
 @add_command(skills_app, "install", ("i", "add"))
 def skills_install_cmd(
+    ctx: typer.Context,
     source: Annotated[
         str,
         typer.Argument(
@@ -436,20 +493,30 @@ def skills_install_cmd(
         bool,
         typer.Option("-y", "--yes", help="自动确认，不进行交互询问"),
     ] = False,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="安装到当前项目的 .agents/skills/"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="安装到全局目录（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="以 JSON 输出结果"),
     ] = False,
 ) -> None:
-    """从 GitHub 仓库、Git 地址或本地目录安装全局 skills。
+    """从 GitHub 仓库、Git 地址或本地目录安装 skills。
 
-    默认安装到 [luna.pkg]~/.agents/skills/[/]，并自动链接到当前检测到的 agent 目录
-    （Claude Code、OpenCode、Codex 等）；可用 [luna.pkg]--agent[/] 控制链接目标。
+    默认安装到 [luna.pkg]~/.agents/skills/[/]，使用 [luna.pkg]-p/--project[/] 安装到当前项目的
+    [luna.pkg].agents/skills/[/]；并自动链接到当前检测到的 agent 目录
+    （Claude Code、OpenCode、Codex 等），可用 [luna.pkg]--agent[/] 控制链接目标。
 
     [dim]示例：[/dim]
     [luna.pkg]luna skills add owner/repo[/] — 仓库只有一个 skill 时直接安装，多个时交互选择
     [luna.pkg]luna skills add owner/repo --skill my-skill[/] — 只安装指定 skill
     [luna.pkg]luna skills add owner/repo --all -y[/] — 安装仓库中的全部 skills
+    [luna.pkg]luna skills add owner/repo -p[/] — 安装到当前项目并写入 skills-lock.json
     [luna.pkg]luna skills add owner/repo/skills/foo --force[/] — 从子目录安装并覆盖旧版本
     [luna.pkg]luna skills add ./my-skill -a none[/] — 从本地目录安装且不创建 agent 链接
     [luna.pkg]luna skills add owner/repo --list[/] — 只查看仓库中有哪些 skills
@@ -460,8 +527,9 @@ def skills_install_cmd(
     if all_flag and skill:
         raise LunaError("--all 和 --skill 不能同时使用。")
 
+    scope = _resolve_scope(ctx, project=project, global_=global_)
     source = parse_source(source, ref=ref)
-    agents = parse_agent_selection(agent, default="auto")
+    agents = parse_agent_selection(agent, default="auto", scope=scope)
 
     with materialize_source(source, ref=ref) as tree:
         candidates = discover_for_source(source, tree)
@@ -520,7 +588,7 @@ def skills_install_cmd(
         if dry_run:
             previews = [
                 plan_install_preview(
-                    candidate, source=source, tree=tree, agents=agents
+                    candidate, source=source, tree=tree, agents=agents, scope=scope
                 )
                 for candidate in selected
             ]
@@ -534,7 +602,8 @@ def skills_install_cmd(
         yes = auto_confirm(yes)
         names_text = "、".join(candidate.name for candidate in selected)
         _ensure_confirmed(
-            f"将安装 {len(selected)} 个 skills（{names_text}）到 {skills_root()}，确认继续？",
+            f"将安装 {len(selected)} 个{scope.label} skills（{names_text}）到 "
+            f"{scope.root}，确认继续？",
             yes=yes,
         )
 
@@ -545,6 +614,7 @@ def skills_install_cmd(
                 tree=tree,
                 agents=agents,
                 force=force,
+                scope=scope,
             )
             for candidate in selected
         ]
@@ -572,7 +642,11 @@ def skills_install_cmd(
             else:
                 success("完成：" + "，".join(parts) + "。")
         if installed or updated:
-            info(f"Skill 目录：{skills_root()}；可用 [luna.pkg]luna skills list[/] 查看。")
+            flag = " --project" if scope.is_project else ""
+            info(
+                f"Skill 目录：{scope.root}；"
+                f"可用 [luna.pkg]luna skills list{flag}[/] 查看。"
+            )
 
     if any(result.status == "failed" for result in results):
         raise typer.Exit(1)
@@ -580,13 +654,14 @@ def skills_install_cmd(
 
 @add_command(skills_app, "remove", ("rm", "uninstall"))
 def skills_remove_cmd(
+    ctx: typer.Context,
     names: Annotated[
         list[str] | None,
         typer.Argument(help="要移除的 skill 名称；不填时需使用 --all"),
     ] = None,
     all_flag: Annotated[
         bool,
-        typer.Option("--all", help="移除全部已安装的全局 skills"),
+        typer.Option("--all", help="移除指定作用域中全部已安装的 skills"),
     ] = False,
     dry_run: Annotated[
         bool,
@@ -596,33 +671,49 @@ def skills_remove_cmd(
         bool,
         typer.Option("-y", "--yes", help="自动确认，不进行交互询问"),
     ] = False,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="操作当前项目的 skills"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="操作全局 skills（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="以 JSON 输出结果"),
     ] = False,
 ) -> None:
-    """移除全局 skills（同时清理各 agent 的软链接和 lock 记录）。
+    """移除 skills（同时清理各 agent 的软链接和 lock 记录）。
+
+    默认移除全局 skills；使用 [luna.pkg]-p/--project[/] 移除当前项目的 skills。
 
     [dim]示例：[/dim]
     [luna.pkg]luna skills rm my-skill[/]
     [luna.pkg]luna skills rm a b -y[/]
     [luna.pkg]luna skills rm --all --dry-run[/]
+    [luna.pkg]luna skills rm my-skill --project[/]
     """
     names = names or []
     if all_flag and names:
         raise LunaError("--all 不能和指定的 skill 名称同时使用。")
     if not all_flag and not names:
         raise LunaError("请指定要移除的 skill 名称，或使用 luna skills rm --all。")
+    scope = _resolve_scope(ctx, project=project, global_=global_)
 
-    preview = remove_skills(names, all_flag=all_flag, dry_run=True)
+    preview = remove_skills(
+        names, all_flag=all_flag, dry_run=True, scope=scope
+    )
     if not dry_run:
         yes = auto_confirm(yes)
         names_text = "、".join(item.name for item in preview)
         _ensure_confirmed(
-            f"将移除 {len(preview)} 个 skills（{names_text}），确认继续？",
+            f"将移除 {len(preview)} 个{scope.label} skills（{names_text}），确认继续？",
             yes=yes,
         )
-        results = remove_skills(names, all_flag=all_flag, dry_run=False)
+        results = remove_skills(
+            names, all_flag=all_flag, dry_run=False, scope=scope
+        )
     else:
         results = preview
 
@@ -633,13 +724,14 @@ def skills_remove_cmd(
         if dry_run:
             info("dry-run 模式，没有修改任何文件。")
         else:
-            success(f"已移除 {len(results)} 个 skills。")
+            success(f"已移除 {len(results)} 个{scope.label} skills。")
     if any(result.status == "failed" for result in results):
         raise typer.Exit(1)
 
 
 @add_command(skills_app, "update", ("upgrade", "up"))
 def skills_update_cmd(
+    ctx: typer.Context,
     names: Annotated[
         list[str] | None,
         typer.Argument(help="要更新的 skill 名称；不填则更新全部有来源记录的 skills"),
@@ -656,28 +748,38 @@ def skills_update_cmd(
         bool,
         typer.Option("-y", "--yes", help="自动确认，不进行交互询问"),
     ] = False,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="更新当前项目 skills-lock.json 中的 skills"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="更新全局 skills（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="以 JSON 输出结果"),
     ] = False,
 ) -> None:
-    """从记录的上游来源更新已安装的全局 skills。
+    """从记录的上游来源更新已安装的 skills。
 
-    根据 ~/.agents/.skill-lock.json 中的来源信息检查上游更新（兼容 skills CLI），
-    同一个仓库的多个 skills 只会查询 / 克隆一次。
+    根据全局锁文件或项目 [luna.pkg]skills-lock.json[/] 中的来源信息检查上游更新
+    （兼容 skills CLI），同一个仓库的多个 skills 只会查询 / 克隆一次。
 
     [dim]示例：[/dim]
-    [luna.pkg]luna skills update[/] — 更新全部
+    [luna.pkg]luna skills update[/] — 更新全部全局 skills
+    [luna.pkg]luna skills update --project[/] — 更新当前项目的 skills
     [luna.pkg]luna skills update my-skill[/] — 只更新指定 skill
     [luna.pkg]luna skills update --check[/] — 只查看哪些有更新
     [luna.pkg]luna skills update --dry-run[/] — 预览更新
     """
-    lock = load_lock()
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    lock = load_lock(scope=scope)
     if not lock.skills:
         if json_output:
             _echo_json([])
         else:
-            info("还没有通过 luna skills 安装并记录来源的 skills，无需更新。")
+            info(f"还没有通过 luna skills 安装并记录来源的{scope.label} skills，无需更新。")
         return
 
     target_names = resolve_update_names(lock, names)
@@ -686,11 +788,11 @@ def skills_update_cmd(
         yes = auto_confirm(yes)
         names_text = "、".join(target_names[:8]) + (" 等" if len(target_names) > 8 else "")
         _ensure_confirmed(
-            f"将检查并更新 {len(target_names)} 个 skills（{names_text}），确认继续？",
+            f"将检查并更新 {len(target_names)} 个{scope.label} skills（{names_text}），确认继续？",
             yes=yes,
         )
 
-    results = update_skills(names, apply=apply)
+    results = update_skills(names, apply=apply, scope=scope)
     if json_output:
         _echo_json([result.to_dict() for result in results])
     else:
@@ -720,6 +822,7 @@ def skills_update_cmd(
 
 @add_command(skills_app, "search", ("s", "find"))
 def skills_search_cmd(
+    ctx: typer.Context,
     query: Annotated[
         list[str] | None,
         typer.Argument(help="搜索关键词"),
@@ -732,6 +835,14 @@ def skills_search_cmd(
         int,
         typer.Option("-n", "--limit", help="最多显示多少条结果，0 表示不限制"),
     ] = 20,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="搜索当前项目已安装的 skills（配合 --local）"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="搜索全局已安装的 skills（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="以 JSON 输出结果"),
@@ -739,10 +850,13 @@ def skills_search_cmd(
 ) -> None:
     """搜索 skills：默认在 skills.sh 上搜索，--local 只搜索本地已安装的。
 
+    使用 [luna.pkg]--local -p[/] 可只搜索当前项目 [luna.pkg].agents/skills/[/] 中的 skills。
+
     [dim]示例：[/dim]
     [luna.pkg]luna skills search git[/]
     [luna.pkg]luna skills search react --limit 10[/]
     [luna.pkg]luna skills search --local test[/]
+    [luna.pkg]luna skills search --local --project test[/]
     """
     query_text = " ".join(query or []).strip()
     if not query_text:
@@ -750,33 +864,34 @@ def skills_search_cmd(
     if limit < 0:
         raise LunaError("--limit 不能是负数。")
 
+    scope = _resolve_scope(ctx, project=project, global_=global_)
     if local:
-        matches = search_local(query_text)
+        matches = search_local(query_text, scope)
         if limit > 0:
             matches = matches[:limit]
         if json_output:
             _echo_json([skill.to_dict() for skill in matches])
             return
         if not matches:
-            info(f"本地已安装的 skills 中没有匹配 {query_text!r} 的结果。")
+            info(f"{scope.label}已安装的 skills 中没有匹配 {query_text!r} 的结果。")
             return
-        render_skills_table(matches)
+        render_skills_table(matches, scope)
         return
 
     try:
         results = search_remote(query_text, limit=limit)
     except LunaError as exc:
         warn(f"{exc}；已切换为本地搜索。")
-        matches = search_local(query_text)
+        matches = search_local(query_text, scope)
         if limit > 0:
             matches = matches[:limit]
         if json_output:
             _echo_json([skill.to_dict() for skill in matches])
             return
         if not matches:
-            info(f"本地已安装的 skills 中没有匹配 {query_text!r} 的结果。")
+            info(f"{scope.label}已安装的 skills 中没有匹配 {query_text!r} 的结果。")
             return
-        render_skills_table(matches)
+        render_skills_table(matches, scope)
         return
 
     if json_output:
@@ -804,14 +919,24 @@ def skills_search_cmd(
 
 @add_command(skills_app, "info", ("show",))
 def skills_info_cmd(
+    ctx: typer.Context,
     name: Annotated[str, typer.Argument(help="已安装的 skill 名称")],
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="查看当前项目中的 skill"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="查看全局 skills（默认）"),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="以 JSON 输出结果"),
     ] = False,
 ) -> None:
-    """查看已安装 skill 的详细信息。"""
-    skill = get_installed(name)
+    """查看已安装 skill 的详细信息（默认全局，-p 查看当前项目）。"""
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    skill = get_installed(name, scope)
     files = _skill_files(skill.path)
     if json_output:
         payload = skill.to_dict()
@@ -824,6 +949,7 @@ def skills_info_cmd(
     table.add_column()
 
     table.add_row("名称", Text(skill.name, style="luna.pkg"))
+    table.add_row("作用域", Text(scope.label, style="luna.accent"))
     if skill.valid and skill.meta:
         table.add_row("描述", Text(skill.meta.description, style="luna.desc"))
         if skill.meta.version:
@@ -858,8 +984,9 @@ def skills_info_cmd(
     else:
         table.add_row("来源", Text("未记录（非 luna skills 安装）", style="luna.desc"))
     if skill.linked_agents:
+        specs = agent_specs(scope)
         labels = [
-            f"{spec.label}({key})" if (spec := agent_specs().get(key)) else key
+            f"{spec.label}({key})" if (spec := specs.get(key)) else key
             for key in skill.linked_agents
         ]
         table.add_row("已链接 Agent", Text("、".join(labels), style="luna.accent"))
@@ -874,30 +1001,33 @@ def skills_info_cmd(
     console.print(table)
 
 
-def _resolve_link_targets(names: list[str], all_flag: bool) -> list[str]:
+def _resolve_link_targets(
+    names: list[str], all_flag: bool, scope: SkillScope
+) -> list[str]:
     if all_flag and names:
         raise LunaError("--all 不能和指定的 skill 名称同时使用。")
     if all_flag:
-        targets = installed_skill_names()
+        targets = installed_skill_names(scope)
         if not targets:
-            raise LunaError("当前没有已安装的全局 skills。")
+            raise LunaError(f"当前没有已安装的{scope.label} skills。")
         return targets
     if not names:
         raise LunaError("请指定 skill 名称，或使用 --all 操作全部已安装的 skills。")
     for name in names:
-        get_installed(name)
+        get_installed(name, scope)
     return list(dict.fromkeys(names))
 
 
 @add_command(skills_app, "link", ())
 def skills_link_cmd(
+    ctx: typer.Context,
     names: Annotated[
         list[str] | None,
         typer.Argument(help="要链接的 skill 名称；不填时需使用 --all"),
     ] = None,
     all_flag: Annotated[
         bool,
-        typer.Option("--all", help="链接全部已安装的 skills"),
+        typer.Option("--all", help="链接指定作用域中全部已安装的 skills"),
     ] = False,
     agent: Annotated[
         list[str] | None,
@@ -915,23 +1045,38 @@ def skills_link_cmd(
         bool,
         typer.Option("--dry-run", help="只显示将创建的链接，不修改文件"),
     ] = False,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="链接当前项目的 skills"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="链接全局 skills（默认）"),
+    ] = False,
 ) -> None:
-    """把已安装的全局 skills 链接到各 agent 的 skills 目录。
+    """把已安装的 skills 链接到各 agent 的 skills 目录。
+
+    默认处理全局 skills；使用 [luna.pkg]-p/--project[/] 链接当前项目
+    [luna.pkg].agents/skills/[/] 中的 skills（只链接到项目里已存在的 agent 目录）。
 
     [dim]示例：[/dim]
     [luna.pkg]luna skills link my-skill[/] — 链接到检测到的 agent
     [luna.pkg]luna skills link --all -a all[/] — 链接全部 skills 到所有已知 agent
     [luna.pkg]luna skills link my-skill -a claude-code -a opencode[/]
+    [luna.pkg]luna skills link my-skill --project[/]
     """
-    targets = _resolve_link_targets(names or [], all_flag)
-    agents = parse_agent_selection(agent, default="auto")
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    targets = _resolve_link_targets(names or [], all_flag, scope)
+    agents = parse_agent_selection(agent, default="auto", scope=scope)
     if not agents:
         info("没有检测到已安装的 agent；可用 --agent all 或指定具体 agent 名称。")
         return
 
     rows: list[tuple[str, LinkOutcome]] = []
     for name in targets:
-        outcomes = link_skill(name, agents, force=force, dry_run=dry_run)
+        outcomes = link_skill(
+            name, agents, force=force, dry_run=dry_run, scope=scope
+        )
         for outcome in outcomes:
             rows.append((name, outcome))
 
@@ -963,13 +1108,14 @@ def skills_link_cmd(
 
 @add_command(skills_app, "unlink", ())
 def skills_unlink_cmd(
+    ctx: typer.Context,
     names: Annotated[
         list[str] | None,
         typer.Argument(help="要取消链接的 skill 名称；不填时需使用 --all"),
     ] = None,
     all_flag: Annotated[
         bool,
-        typer.Option("--all", help="取消全部已安装 skills 的链接"),
+        typer.Option("--all", help="取消指定作用域中全部已安装 skills 的链接"),
     ] = False,
     agent: Annotated[
         list[str] | None,
@@ -987,17 +1133,29 @@ def skills_unlink_cmd(
         bool,
         typer.Option("--dry-run", help="只显示将移除的链接，不修改文件"),
     ] = False,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="取消当前项目 skills 的链接"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="取消全局 skills 的链接（默认）"),
+    ] = False,
 ) -> None:
-    """移除各 agent 目录中指向全局 skills 的软链接（保留共享目录中的 skill）。
+    """移除各 agent 目录中指向共享 skills 的软链接（保留共享目录中的 skill）。
 
-    agent 目录里独立安装的同名 skill 不会被删除。
+    agent 目录里独立安装的同名 skill 不会被删除；使用 [luna.pkg]-p/--project[/]
+    可操作当前项目的 [luna.pkg].agents/skills/[/]。
     """
-    targets = _resolve_link_targets(names or [], all_flag)
-    agents = parse_agent_selection(agent, default="all")
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    targets = _resolve_link_targets(names or [], all_flag, scope)
+    agents = parse_agent_selection(agent, default="all", scope=scope)
 
     rows: list[tuple[str, LinkOutcome]] = []
     for name in targets:
-        outcomes = unlink_skill(name, agents, force=force, dry_run=dry_run)
+        outcomes = unlink_skill(
+            name, agents, force=force, dry_run=dry_run, scope=scope
+        )
         for outcome in outcomes:
             rows.append((name, outcome))
 
@@ -1019,6 +1177,7 @@ def skills_unlink_cmd(
 
 @add_command(skills_app, "sync", ())
 def skills_sync_cmd(
+    ctx: typer.Context,
     agent: Annotated[
         list[str] | None,
         typer.Option(
@@ -1039,20 +1198,32 @@ def skills_sync_cmd(
         bool,
         typer.Option("--dry-run", help="只显示将执行的更改，不修改文件"),
     ] = False,
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="同步当前项目的 skills 链接"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="同步全局 skills（默认）"),
+    ] = False,
 ) -> None:
     """为全部已安装的 skills 补齐 agent 软链接，并清理失效的链接。
 
     [dim]示例：[/dim]
-    [luna.pkg]luna skills sync[/] — 同步到检测到的 agent
+    [luna.pkg]luna skills sync[/] — 同步全局 skills 到检测到的 agent
+    [luna.pkg]luna skills sync --project[/] — 同步当前项目 skills
     [luna.pkg]luna skills sync -a all[/] — 同步到所有已知 agent
     [luna.pkg]luna skills sync --dry-run[/] — 预览更改
     """
-    agents = parse_agent_selection(agent, default="auto")
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    agents = parse_agent_selection(agent, default="auto", scope=scope)
     if not agents:
         info("没有检测到已安装的 agent；可用 --agent all 同步全部已知 agent。")
         return
 
-    outcomes = sync_links(agents, prune=prune, force=force, dry_run=dry_run)
+    outcomes = sync_links(
+        agents, prune=prune, force=force, dry_run=dry_run, scope=scope
+    )
     interesting = [
         outcome
         for outcome in outcomes
@@ -1086,6 +1257,7 @@ def skills_sync_cmd(
 
 @add_command(skills_app, "init", ())
 def skills_init_cmd(
+    ctx: typer.Context,
     name: Annotated[str, typer.Argument(help="skill 名称（小写字母、数字和连字符）")],
     description: Annotated[
         str | None,
@@ -1094,6 +1266,10 @@ def skills_init_cmd(
     project: Annotated[
         bool,
         typer.Option("-p", "--project", help="创建到当前项目的 .agents/skills/ 下"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="创建到全局 ~/.agents/skills/（默认）"),
     ] = False,
     force: Annotated[
         bool,
@@ -1107,15 +1283,29 @@ def skills_init_cmd(
     [luna.pkg]luna skills init my-skill -d "处理某类任务"[/]
     [luna.pkg]luna skills init my-skill --project[/]
     """
-    path = init_skill(name, description=description, project=project, force=force)
-    success(f"已创建 skill：{path}")
-    info("编辑 SKILL.md 后，可用 [luna.pkg]luna skills link <名称>[/] 链接到各 agent。")
+    scope = _resolve_scope(ctx, project=project, global_=global_)
+    path = init_skill(name, description=description, force=force, scope=scope)
+    success(f"已创建{scope.label} skill：{path}")
+    flag = " --project" if scope.is_project else ""
+    info(
+        f"编辑 SKILL.md 后，可用 [luna.pkg]luna skills link <名称>{flag}[/] 链接到各 agent。"
+    )
 
 
 @skills_app.command("path")
-def skills_path_cmd() -> None:
-    """显示全局 skills 目录路径（方便脚本使用）。"""
-    typer.echo(str(skills_root()))
+def skills_path_cmd(
+    project: Annotated[
+        bool,
+        typer.Option("-p", "--project", help="输出当前项目的 skills 目录"),
+    ] = False,
+    global_: Annotated[
+        bool,
+        typer.Option("-g", "--global", help="输出全局 skills 目录（默认）"),
+    ] = False,
+) -> None:
+    """显示 skills 目录路径（默认全局，-p 输出当前项目，方便脚本使用）。"""
+    scope = _resolve_scope(None, project=project, global_=global_)
+    typer.echo(str(scope.root))
 
 
 def register(app: typer.Typer) -> None:

@@ -14,24 +14,18 @@ from luna.config import Config, load_config
 from luna.errors import LunaError
 from luna.history import last_entry
 from luna.probe import available_map, default_manager
-from luna.skills.locations import count_installed_skills
+from luna.skills.locations import count_installed_skills, project_scope
 from luna.term import color_enabled, paint
+from luna.uv_project import UvProject, detect_uv_project
 
 BANNER_COLORS = ("purple", "lavender", "mauve", "pink", "purple", "lavender", "pink")
 
 QUICK_COMMANDS: tuple[tuple[str, str], ...] = (
     ("luna i <包>", "使用默认管理器安装"),
-    ("luna i bun:<包> -g", "指定管理器并全局安装"),
-    ("luna i uv:ruff -g", "用 uv 安装命令行工具"),
     ("luna s <关键词>", "搜索软件包"),
     ("luna up", "升级已安装的包"),
-    ("luna outdated", "检查可升级的包"),
-    ("luna use <管理器>", "纳入并设为默认"),
-    ("luna managers [管理器]", "查看管理器列表或详情"),
-    ("luna history", "查看最近的操作记录"),
-    ("luna cache purge", "清理所有可用包管理器的缓存"),
-    ("luna skills", "管理全局 skills（安装 / 更新 / 搜索）"),
-    ("luna skills add <来源>", "安装全局 skill 并链接到已检测到的 agent"),
+    ("luna project", "管理当前 uv 项目"),
+    ("luna skills add <来源>", "安装 skills（-p 管理项目级）"),
 )
 
 PROJECT_HINTS: tuple[tuple[str, str], ...] = (
@@ -79,12 +73,29 @@ def load_banner() -> str:
     return "\n".join(lines) or "luna"
 
 
+def _uv_project_summary(project: UvProject) -> str:
+    """欢迎页里一行紧凑的 uv 项目摘要（喵~）。"""
+    parts: list[str] = [project.name]
+    if project.version:
+        parts.append(f"v{project.version}")
+    if project.requires_python:
+        parts.append(f"Python {project.requires_python}")
+    elif project.python_version:
+        parts.append(f"Python {project.python_version}")
+    parts.append(f"{len(project.dependencies)} 个依赖")
+    parts.append("已锁定" if project.has_lock else "未锁定")
+    return " · ".join(parts)
+
+
 def _project_hint() -> str | None:
-    """根据当前目录里的项目文件给出一行与场景相关的提示。"""
+    """根据当前目录给出一条（尽量短的）项目提示。"""
     try:
         cwd = Path.cwd()
     except OSError:
         return None
+    uv_project = detect_uv_project(cwd)
+    if uv_project is not None:
+        return _uv_project_summary(uv_project)
     for filename, hint in PROJECT_HINTS:
         try:
             if (cwd / filename).exists():
@@ -95,7 +106,7 @@ def _project_hint() -> str | None:
 
 
 def render_welcome() -> None:
-    """只输入 luna 时展示的简化欢迎页，所有内容统一左对齐。"""
+    """只输入 luna 时展示的紧凑欢迎页，所有内容统一左对齐。"""
     color = color_enabled()
     columns = _terminal_columns()
 
@@ -132,60 +143,71 @@ def render_welcome() -> None:
     available_count = sum(1 for path in available.values() if path)
     recent = last_entry()
     project_hint = _project_hint()
-    skills_count = count_installed_skills()
+    skills_total = count_installed_skills()
+    project_skills = count_installed_skills(project_scope())
 
-    labels = ["默认管理器", "已纳入", "管理器", "全局 Skills"]
-    if recent is not None:
-        labels.append("最近操作")
+    labels = ["默认管理器", "已纳入", "Skills"]
     if project_hint:
         labels.append("当前项目")
+    if recent is not None:
+        labels.append("最近操作")
     label_width = max(_display_width(label) for label in labels)
 
     def status_row(label: str, value: str) -> None:
-        line("  " + _paint(_pad(label, label_width), "purple", bold=True, enabled=color) + "  " + value)
+        line(
+            "  "
+            + _paint(_pad(label, label_width), "purple", bold=True, enabled=color)
+            + "  "
+            + value
+        )
 
+    # 默认管理器与管理器可用数合并成一行，喵~
     if default_name:
         default_value = _paint(default_name, "purple", bold=True, enabled=color)
         default_value += _paint(f"（{default_source}）", "subtext", enabled=color)
     else:
-        default_value = _paint(default_source or "未检测到可用的包管理器", "yellow", enabled=color)
+        default_value = _paint(
+            default_source or "未检测到可用的包管理器", "yellow", enabled=color
+        )
+    default_value += _paint("  ·  ", "muted", enabled=color)
+    default_value += _paint(
+        f"{available_count}/{len(MANAGER_EXECUTABLES)} 个管理器可用",
+        "subtext",
+        enabled=color,
+    )
     status_row("默认管理器", default_value)
 
     if config.enabled:
         enabled_value = _paint(", ".join(config.enabled), "lavender", enabled=color)
     else:
-        enabled_value = _paint("（无，可使用 luna use 添加）", "subtext", enabled=color)
+        enabled_value = _paint("（无，luna use 添加）", "subtext", enabled=color)
     status_row("已纳入", enabled_value)
-    status_row(
-        "管理器",
-        _paint(
-            f"{available_count} / {len(MANAGER_EXECUTABLES)} 个内置管理器可用",
-            "subtext",
-            enabled=color,
-        ),
-    )
 
-    if skills_count:
-        skills_value = _paint(f"{skills_count} 个", "lavender", enabled=color) + _paint(
-            "  ·  luna skills 查看", "subtext", enabled=color
+    if skills_total or project_skills:
+        skills_value = (
+            _paint(f"全局 {skills_total} 个", "lavender", enabled=color)
+            + _paint("  ·  ", "muted", enabled=color)
+            + _paint(f"项目 {project_skills} 个", "lavender", enabled=color)
         )
     else:
-        skills_value = _paint("（无，luna skills add <来源> 安装）", "subtext", enabled=color)
-    status_row("全局 Skills", skills_value)
+        skills_value = _paint(
+            "（无，luna skills add <来源> 安装）", "subtext", enabled=color
+        )
+    status_row("Skills", skills_value)
+
+    if project_hint:
+        status_row("当前项目", _paint(project_hint, "subtext", enabled=color))
 
     if recent is not None:
         command = shlex.join(recent.argv)
-        if len(command) > 64:
-            command = command[:61] + "..."
+        if len(command) > 56:
+            command = command[:53] + "..."
         recent_value = (
             _paint(recent.when, "subtext", enabled=color)
             + _paint("  ", "muted", enabled=color)
             + _paint(command, "teal", enabled=color)
         )
         status_row("最近操作", recent_value)
-
-    if project_hint:
-        status_row("当前项目", _paint(project_hint, "subtext", enabled=color))
 
     line()
     line("  " + _paint("常用命令", "purple", bold=True, enabled=color))
@@ -203,16 +225,25 @@ def render_welcome() -> None:
             row = "    " + _paint(command, "lavender", enabled=color)
         line(row)
 
-    line()
+    # 只有配置异常 / 无可用管理器 / 未纳入管理器时才显示提示，避免默认页过长
+    hint: str | None = None
+    hint_color = "yellow"
     if config_warning:
-        hint = _paint(f"配置文件读取失败：{config_warning}", "red", enabled=color)
+        hint = f"配置文件读取失败：{config_warning}"
+        hint_color = "red"
     elif default_name is None:
         hint = "没有检测到可用的包管理器，运行 luna doctor 检查环境。"
     elif not config.enabled:
         hint = "运行 luna use <管理器> 可以把常用管理器纳入 luna。"
-    else:
-        hint = "运行 luna outdated 检查更新，luna daemon start 可开启后台缓存刷新。"
-    line("  " + _paint("提示", "yellow", bold=True, enabled=color) + "  " + hint)
+
+    line()
+    if hint:
+        line(
+            "  "
+            + _paint("提示", "yellow", bold=True, enabled=color)
+            + "  "
+            + _paint(hint, hint_color, enabled=color)
+        )
 
     footer = (
         _paint("luna --help", "lavender", enabled=color)

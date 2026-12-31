@@ -197,11 +197,23 @@ def _handle_daemon_run(args: list[str]) -> bool:
 
 
 def _handle_skills_path(args: list[str]) -> bool:
-    if args != ["skills", "path"]:
+    if len(args) < 2 or args[:2] != ["skills", "path"]:
         return False
-    from luna.skills.locations import skills_root
+    project = False
+    global_scope = False
+    for arg in args[2:]:
+        if arg in {"-p", "--project"}:
+            project = True
+        elif arg in {"-g", "--global"}:
+            global_scope = True
+        else:
+            return False
+    if project and global_scope:
+        return False
+    from luna.skills.locations import project_skills_root, skills_root
 
-    sys.stdout.write(str(skills_root()) + "\n")
+    target = project_skills_root() if project else skills_root()
+    sys.stdout.write(str(target) + "\n")
     return True
 
 

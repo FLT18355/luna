@@ -23,7 +23,12 @@ from luna.probe import available_map
 from luna.registry import resolve_default
 from luna.runner import is_root, privilege_tool
 from luna.skills.agents import broken_links, detect_agents
-from luna.skills.locations import count_installed_skills, lock_path, skills_root
+from luna.skills.locations import (
+    count_installed_skills,
+    lock_path,
+    project_scope,
+    skills_root,
+)
 from luna.skills.lock import load_lock
 from luna.theme import console, info, success
 
@@ -122,6 +127,21 @@ def register(app: typer.Typer) -> None:
                 f"发现 {len(broken)} 个失效的 skills 软链接，可运行 luna skills sync 清理。"
             )
         table.add_row("Skills Agent", agents_text)
+
+        project = project_scope()
+        if project.root.is_dir() or project.lock_file.exists():
+            project_count = count_installed_skills(project)
+            project_text = Text(str(project.root), style="luna.accent")
+            project_text.append(f"（{project_count} 个项目 skills）", style="luna.desc")
+            if project.lock_file.exists():
+                project_text.append(f"，锁文件 {project.lock_file.name}", style="luna.desc")
+            table.add_row("项目 Skills", project_text)
+            project_broken = broken_links(project)
+            if project_broken:
+                issues.append(
+                    f"当前项目发现 {len(project_broken)} 个失效的 skills 软链接，"
+                    "可运行 luna skills sync --project 清理。"
+                )
 
         daemon = daemon_status()
         if daemon.running:
