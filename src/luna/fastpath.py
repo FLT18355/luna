@@ -88,11 +88,18 @@ def _handle_config_path(args: list[str]) -> bool:
 
 
 def _handle_cache_path(args: list[str]) -> bool:
-    if args != ["cache", "path"]:
+    if len(args) < 2 or args[:2] != ["cache", "path"]:
         return False
-    from luna.paths import cache_dir
+    rest = args[2:]
+    if len(rest) > 1 or any(arg in HELP_FLAGS for arg in rest):
+        return False
+    from luna.cache import cache_section_path
 
-    sys.stdout.write(str(cache_dir() / "search") + "\n")
+    try:
+        target = cache_section_path(rest[0] if rest else None)
+    except ValueError:
+        return False
+    sys.stdout.write(str(target) + "\n")
     return True
 
 

@@ -33,9 +33,9 @@
 - 独立的 `luna skills` 命令组同时管理全局 skills（默认 `~/.agents/skills/`）和项目级 skills（`.agents/skills/`，`-p/--project`）：安装、更新、移除、搜索、查看详情、初始化模板，以及链接到 Claude Code / OpenCode / Codex 等 agent 目录
 - 没有配置时自动探测系统中可用的包管理器（系统包管理器优先）
 - 搜索、列表、更新检查和管理器详情等只读命令直接解析底层输出，展示为统一表格
-- 搜索结果本地缓存（可配置有效期和显示上限），支持强制刷新
+- 搜索结果本地缓存（可配置有效期和显示上限），支持强制刷新；`luna cache` 按分类展示搜索 / 探测 / 版本 / 更新检查缓存占用，支持 `--json`
 - 推送 `v*` 标签时自动通过 GitHub Actions 和 `uv build` 构建 wheel 与源码包并发布到 GitHub Release
-- 统一管理所有包管理器的缓存：`luna cache purge` 会调用每个可用包管理器自己的缓存清理命令，也可以只清理指定管理器
+- 统一管理所有包管理器及 luna 自身的缓存：`luna cache list` 过滤和查看过期状态，`luna cache clear` 按分类清理，`luna cache prune` 清理过期 / 损坏 / 临时缓存，`luna cache purge` 调用各包管理器的缓存清理命令
 - 记录实际执行过的底层命令历史，支持关键词过滤和 JSON 输出
 - 所有会修改系统的命令都支持 `--dry-run` 预览将要执行的命令
 - 在交互式终端中执行修改操作前会先确认（`-y` 或配置 `auto_confirm` 可跳过；非交互环境自动跳过）
@@ -149,11 +149,12 @@ luna skills update -p --check
 | `luna history` | `hist` | 查看实际执行过的底层命令；支持 `--limit`、`--search`、`--json`、`--clear` |
 | `luna version` | — | 显示 luna 版本（等价于 `luna --version`） |
 | `luna daemon` | — | 查看后台守护进程状态；子命令 `start` / `stop` / `status` / `refresh` / `log` |
-| `luna cache` | — | 显示缓存概况 |
-| `luna cache list` | `ls` | 列出搜索缓存条目 |
-| `luna cache clear` | `clean`, `rm` | 清空 luna 自己的全部缓存（搜索、探测、版本和更新检查） |
+| `luna cache` | — | 显示缓存概况与分类占用（搜索 / 探测 / 版本 / 更新检查），支持 `--json` |
+| `luna cache list` | `ls` | 列出搜索缓存条目；支持 `-m/--manager`、`--expired`、`--json` |
+| `luna cache clear [分类...]` | `clean`, `rm` | 清空 luna 缓存或指定分类（`search` / `probe` / `versions` / `outdated` / `all`）；支持 `--dry-run`、`--json` |
+| `luna cache prune` | — | 清理过期的搜索 / 探测 / 版本缓存以及损坏、临时文件；支持 `--dry-run`、`--json` |
 | `luna cache purge [管理器...]` | — | 调用各包管理器自己的缓存清理命令；不指定管理器时清理全部可用的 |
-| `luna cache path` | — | 输出缓存目录路径 |
+| `luna cache path [分类]` | — | 输出缓存根目录或指定分类的路径（`search` / `probe` / `versions` / `outdated`） |
 | `luna use [管理器]` | — | 纳入并设为默认；不带参数时显示当前配置 |
 | `luna managers [管理器]` | `m` | 列出所有支持的包管理器；指定名称时查看单个管理器详情；`--refresh` 忽略版本缓存重新探测 |
 | `luna config` | — | 显示当前配置 |
@@ -444,8 +445,11 @@ luna 自己的缓存位于 `~/.cache/luna/`（遵循 `XDG_CACHE_HOME`）：
 | `versions.json` | 管理器版本缓存（成功约 1 天，失败约 1 小时） |
 | `outdated.json` | 最近一次 `luna outdated` 的检查结果，供 `--cached` 使用 |
 
-- `luna cache` 查看 luna 自身缓存概况和可清理的包管理器，`luna cache list` 查看搜索缓存条目
-- `luna cache clear` 清空 luna 的全部缓存（搜索、探测、版本和更新检查）
+- `luna cache` 按分类显示 luna 自身缓存占用（搜索条目数 / 过期数、探测、版本、更新检查的最近更新时间）和可清理的包管理器；`--json` 输出结构化数据
+- `luna cache list` 查看搜索缓存条目及有效 / 已过期状态，支持 `-m/--manager` 按管理器过滤、`--expired` 只看已过期条目、`--json` 输出
+- `luna cache clear [分类...]` 清空 luna 缓存，可只清理 `search` / `probe` / `versions` / `outdated`（支持逗号分隔或多个参数），默认 `all`；支持 `--dry-run` 预览和 `--json`
+- `luna cache prune` 清理超过 `search_cache_ttl` 的搜索缓存、过期的探测和版本缓存条目，以及损坏或残留的临时文件；`outdated.json` 只清理损坏文件，有效结果保留给 `luna outdated --cached`；支持 `--dry-run` 和 `--json`
+- `luna cache path [分类]` 输出缓存根目录（默认 `~/.cache/luna`）或指定分类的路径，走轻量快速路径
 - `luna cache purge [管理器...]` 调用各个包管理器自己的缓存清理命令；不指定管理器或使用 `--all` 时清理全部当前可用且支持清理的管理器，也可以只指定几个（如 `luna cache purge pacman uv`）；支持 `--dry-run` 预览命令和 `-y` 跳过确认。某条命令失败时会提示并继续执行其余管理器的清理命令，最后再汇总失败
   - 例如 pacman：`sudo pacman -Sc --noconfirm`、apt：`sudo apt-get clean`、brew：`brew cleanup`、npm：`npm cache clean --force`、pnpm：`pnpm store prune`、yarn：`yarn cache clean`、bun：`bun pm cache rm`、uv：`uv cache clean`、mise：`mise cache clear`、pipx：`pipx cache purge`、flatpak：`sudo flatpak repair`、dnf：`sudo dnf clean all`
   - `cargo` 在稳定版没有手动清理全局缓存的命令（会自动清理未使用的缓存），`snap` 也没有内置缓存清理命令，因此这两个管理器不支持 `cache_clean`，会在 `luna cache` 中标注
@@ -455,7 +459,7 @@ luna 自己的缓存位于 `~/.cache/luna/`（遵循 `XDG_CACHE_HOME`）：
 
 luna 针对启动速度做了这些优化：
 
-- 只输入 `luna`、`luna --version`、`luna version`、`luna config path`、`luna config get <键>`、`luna cache path`、`luna cache clear`、`luna daemon start/stop/run`、`luna skills path` 等高频路径走表驱动的轻量快速路径（`luna/fastpath.py`），不加载 Typer / Rich
+- 只输入 `luna`、`luna --version`、`luna version`、`luna config path`、`luna config get <键>`、`luna cache path [分类]`、`luna cache clear`、`luna daemon start/stop/run`、`luna skills path` 等高频路径走表驱动的轻量快速路径（`luna/fastpath.py`），不加载 Typer / Rich
 - `luna managers` 首次探测时并行获取可用管理器的版本，之后使用版本缓存
 - 普通命令按需只加载所需的命令模块和管理器适配器，查看帮助时才加载额外主题；`luna cache purge` 只加载当前可用管理器的适配器
 - 管理器基类和命令执行器不再在导入时加载 Rich，后台守护进程和内部模块更轻量
