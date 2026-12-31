@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+from luna.config import load_config
 from luna.errors import LunaError
+from luna.ignore import is_ignored
 from luna.models import OutdatedPackage
-from luna.probe import available_classes, available_map, cached_versions, write_outdated_cache
+from luna.probe import (
+    available_classes,
+    available_map,
+    cached_versions,
+    write_outdated_cache,
+)
 
 
 def collect_outdated(
@@ -59,7 +66,13 @@ def refresh_all(*, include_outdated: bool = True) -> dict[str, object]:
         # 全部失败时保留旧缓存，不用空结果覆盖
         if results:
             write_outdated_cache(results)
+        rules = load_config().outdated_ignore
         summary["outdated_managers"] = len(results)
-        summary["outdated_packages"] = sum(len(items) for items in results.values())
+        summary["outdated_packages"] = sum(
+            1
+            for name, items in results.items()
+            for item in items
+            if not is_ignored(name, item.name, rules)
+        )
         summary["outdated_skipped"] = sorted(failures)
     return summary

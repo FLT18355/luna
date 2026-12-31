@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from luna.catalog import DETECTION_ORDER, MANAGER_EXECUTABLES
+from luna.ignore import is_ignored
 from luna.paths import cache_dir
 
 AVAILABILITY_TTL = 120
@@ -251,10 +253,23 @@ def write_outdated_cache(results: dict[str, list[Any]], *, merge: bool = False) 
     _write_json(outdated_path(), {"checked": int(time.time()), "managers": payload})
 
 
-def outdated_info() -> tuple[int, int, float | None]:
-    """返回 (缓存的管理器数量, 可升级包数量, 检查时间)。"""
+def outdated_info(
+    ignore: Iterable[str] | None = None,
+) -> tuple[int, int, float | None]:
+    """返回 (缓存的管理器数量, 可升级包数量, 检查时间)；忽略规则内的包不计入。"""
     cached = read_outdated_cache()
     if cached is None:
         return 0, 0, None
     checked, managers = cached
-    return len(managers), sum(len(items) for items in managers.values()), checked
+    if ignore is None:
+        from luna.config import load_config
+
+        ignore = load_config().outdated_ignore
+    rules = list(ignore)
+    count = sum(
+        1
+        for name, items in managers.items()
+        for item in items
+        if not is_ignored(name, item.name, rules)
+    )
+    return len(managers), count, checked

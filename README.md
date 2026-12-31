@@ -34,6 +34,7 @@
 - 没有配置时自动探测系统中可用的包管理器（系统包管理器优先）
 - 搜索、列表、更新检查和管理器详情等只读命令直接解析底层输出，展示为统一表格
 - 搜索结果本地缓存（可配置有效期和显示上限），支持强制刷新；`luna cache` 按分类展示搜索 / 探测 / 版本 / 更新检查缓存占用，支持 `--json`
+- `luna outdated` 支持按包名或 `管理器:包名` 忽略指定包（`--ignore` 临时忽略，`settings.outdated_ignore` 持久忽略，支持 `*` 通配符）
 - 推送 `v*` 标签时自动通过 GitHub Actions 和 `uv build` 构建 wheel 与源码包并发布到 GitHub Release
 - 统一管理所有包管理器及 luna 自身的缓存：`luna cache list` 过滤和查看过期状态，`luna cache clear` 按分类清理，`luna cache prune` 清理过期 / 损坏 / 临时缓存，`luna cache purge` 调用各包管理器的缓存清理命令
 - 记录实际执行过的底层命令历史，支持关键词过滤和 JSON 输出
@@ -145,7 +146,7 @@ luna skills update -p --check
 | `luna upgrade [包...]` | `up` | 升级全部或指定包 |
 | `luna list` | `ls` | 列出已安装的包 |
 | `luna info <包...>` | `show` | 查看包信息（直接展示底层管理器的原始输出） |
-| `luna outdated` | `old` | 检查可升级的包，`--all` 检查所有可用的支持更新的管理器，`--cached` 使用缓存结果 |
+| `luna outdated` | `old` | 检查可升级的包，`--all` 检查所有可用的支持更新的管理器，`--cached` 使用缓存结果，`-i/--ignore` 本次忽略指定包 |
 | `luna history` | `hist` | 查看实际执行过的底层命令；支持 `--limit`、`--search`、`--json`、`--clear` |
 | `luna version` | — | 显示 luna 版本（等价于 `luna --version`） |
 | `luna daemon` | — | 查看后台守护进程状态；子命令 `start` / `stop` / `status` / `refresh` / `log` |
@@ -160,6 +161,8 @@ luna skills update -p --check
 | `luna config` | — | 显示当前配置 |
 | `luna config get <键>` | — | 读取配置项（纯文本输出） |
 | `luna config set <键> <值>` | — | 修改配置项 |
+| `luna config add <键> <值...>` | — | 向列表型配置项（目前为 `outdated_ignore`）添加值 |
+| `luna config remove <键> <值...>` | — | 从列表型配置项（目前为 `outdated_ignore`）移除值 |
 | `luna config path` | — | 输出配置文件路径 |
 | `luna doctor` | — | 检查运行环境、配置、包管理器、全局 skills 以及当前项目 skills（如存在）状态 |
 | `luna project` | — | 不带子命令时显示当前 uv 项目状态（等价于 `luna project status`） |
@@ -227,6 +230,8 @@ luna skills update -p --check
 - 每次实时检查后会把结果写入 `~/.cache/luna/outdated.json`，`luna outdated --cached`（可配合 `-m` / `--all`）可以立即查看最近一次的结果，不重新运行底层命令
 - 默认单个管理器的检查超时为 15 秒，可用 `luna config set outdated_timeout <秒>` 调整，`0` 表示不限制
 - 表格下方会给出升级示例，例如 `luna upgrade -m uv ruff`
+- 忽略指定包：`luna outdated -m uv --ignore luna` 只在本次检查忽略（`-i` 可重复，也可写 `uv:luna`）；需要持久忽略时使用 `luna config add outdated_ignore uv:luna`（或 `luna config set outdated_ignore "uv:luna,npm:typescript"`）。规则写 `包名` 忽略所有管理器的同名包，写 `管理器:包名` 只忽略指定管理器；两边都支持 `*`、`?` 通配符（如 `npm:@scope/*`、`uv:*`）。被忽略的包仍会写入缓存，取消忽略后 `--cached` 就能重新看到；表格下方会提示本次忽略的数量和名称
+- 在 `luna outdated` 中临时取消配置里的忽略规则可用 `luna config remove outdated_ignore <规则>`；`luna config` 会显示当前的忽略列表
 
 ### history 的行为
 
@@ -394,6 +399,8 @@ search_limit = 30
 search_timeout = 15
 # 检查可升级包的默认超时（秒），0 表示不限制
 outdated_timeout = 15
+# luna outdated 忽略的包（包名 或 管理器:包名，可用通配符）
+outdated_ignore = []
 # 执行修改操作前是否自动确认（相当于默认 -y）
 auto_confirm = false
 # 是否记录实际执行的底层命令历史
@@ -408,6 +415,7 @@ history_enabled = true
 | `settings.search_limit` | `30` | `luna search` 默认显示的结果条数，`0` 表示不限制；`-n/--limit` 可临时覆盖 |
 | `settings.search_timeout` | `15` | `luna search` 单个管理器搜索的超时（秒），`0` 表示不限制 |
 | `settings.outdated_timeout` | `15` | `outdated` / 后台刷新检查单个管理器的超时（秒），`0` 表示不限制 |
+| `settings.outdated_ignore` | `[]` | `luna outdated` 忽略的包列表，支持 `包名`、`管理器:包名` 以及 `*` / `?` 通配符 |
 | `settings.auto_confirm` | `false` | 为 `true` 时，install / uninstall / upgrade / update / cache purge 以及 skills 的安装、移除、更新自动加上确认选项（相当于默认 `-y`） |
 | `settings.history_enabled` | `true` | 是否记录实际执行的底层命令历史 |
 
@@ -420,6 +428,10 @@ luna config set search_cache_ttl 300
 luna config set search_limit 20
 luna config set search_timeout 20
 luna config set outdated_timeout 30
+luna config add outdated_ignore uv:luna
+luna config add outdated_ignore npm:typescript npm:@types/*
+luna config remove outdated_ignore uv:luna
+luna config set outdated_ignore "uv:luna,npm:typescript"
 luna config set auto_confirm true
 luna config set history_enabled false
 ```

@@ -7,41 +7,38 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from luna.errors import LunaError
+from luna.ignore import normalize_rule
 from luna.paths import config_dir
 
 DEFAULT_SEARCH_CACHE_TTL = 600
 DEFAULT_SEARCH_LIMIT = 30
 DEFAULT_SEARCH_TIMEOUT = 15
 DEFAULT_OUTDATED_TIMEOUT = 15
+DEFAULT_OUTDATED_IGNORE: tuple[str, ...] = ()
 DEFAULT_AUTO_CONFIRM = False
 DEFAULT_HISTORY_ENABLED = True
+
+INT_KEYS = ("search_cache_ttl", "search_limit", "search_timeout", "outdated_timeout")
+BOOL_KEYS = ("auto_confirm", "history_enabled")
+LIST_KEYS = ("enabled", "outdated_ignore")
 
 CONFIG_KEYS = (
     "default",
     "enabled",
-    "search_cache_ttl",
-    "search_limit",
-    "search_timeout",
-    "outdated_timeout",
-    "auto_confirm",
-    "history_enabled",
+    *INT_KEYS,
+    "outdated_ignore",
+    *BOOL_KEYS,
 )
 SETTABLE_KEYS = (
     "default",
-    "search_cache_ttl",
-    "search_limit",
-    "search_timeout",
-    "outdated_timeout",
-    "auto_confirm",
-    "history_enabled",
+    *INT_KEYS,
+    "outdated_ignore",
+    *BOOL_KEYS,
 )
 SETTINGS_KEYS = (
-    "search_cache_ttl",
-    "search_limit",
-    "search_timeout",
-    "outdated_timeout",
-    "auto_confirm",
-    "history_enabled",
+    *INT_KEYS,
+    "outdated_ignore",
+    *BOOL_KEYS,
 )
 
 CONFIG_COMMENTS = {
@@ -51,6 +48,7 @@ CONFIG_COMMENTS = {
     "search_limit": "# luna search 默认显示的结果条数，0 表示不限制",
     "search_timeout": "# luna search 单个管理器的超时（秒），0 表示不限制",
     "outdated_timeout": "# 检查可升级包的默认超时（秒），0 表示不限制",
+    "outdated_ignore": "# luna outdated 忽略的包（包名 或 管理器:包名，可用通配符）",
     "auto_confirm": "# 执行修改操作前是否自动确认（相当于默认 -y）",
     "history_enabled": "# 是否记录实际执行的底层命令历史",
 }
@@ -64,6 +62,7 @@ class Config:
     search_limit: int = DEFAULT_SEARCH_LIMIT
     search_timeout: int = DEFAULT_SEARCH_TIMEOUT
     outdated_timeout: int = DEFAULT_OUTDATED_TIMEOUT
+    outdated_ignore: list[str] = field(default_factory=list)
     auto_confirm: bool = DEFAULT_AUTO_CONFIRM
     history_enabled: bool = DEFAULT_HISTORY_ENABLED
 
@@ -104,6 +103,26 @@ def parse_bool(value: str) -> bool:
     raise LunaError(f"无法将 {value!r} 解析为布尔值（可用：true / false）。")
 
 
+def _read_rules(settings: dict[str, object], key: str) -> list[str]:
+    """读取列表型配置，忽略无效条目而不是让整个配置加载失败。"""
+    value = settings.get(key, [])
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    rules: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        try:
+            rule = normalize_rule(item)
+        except LunaError:
+            continue
+        if rule not in rules:
+            rules.append(rule)
+    return rules
+
+
 def normalize_config_key(key: str) -> str:
     """允许配置项带 settings. 前缀，例如 settings.search_limit。"""
     if key.startswith("settings."):
@@ -132,11 +151,11 @@ def config_value(
             return resolve_default()
         except LunaError:
             return ""
-    if key == "enabled":
-        return ",".join(config.enabled)
-    if key in {"search_cache_ttl", "search_limit", "search_timeout", "outdated_timeout"}:
+    if key in LIST_KEYS:
+        return ",".join(getattr(config, key))
+    if key in INT_KEYS:
         return str(getattr(config, key))
-    if key in {"auto_confirm", "history_enabled"}:
+    if key in BOOL_KEYS:
         return "true" if getattr(config, key) else "false"
     raise LunaError(f"未知的配置项：{key}（支持：{', '.join(CONFIG_KEYS)}）")
 
@@ -176,6 +195,7 @@ def load_config() -> Config:
         search_limit=_read_int(settings, "search_limit", DEFAULT_SEARCH_LIMIT),
         search_timeout=_read_int(settings, "search_timeout", DEFAULT_SEARCH_TIMEOUT),
         outdated_timeout=_read_int(settings, "outdated_timeout", DEFAULT_OUTDATED_TIMEOUT),
+        outdated_ignore=_read_rules(settings, "outdated_ignore"),
         auto_confirm=_read_bool(settings, "auto_confirm", DEFAULT_AUTO_CONFIRM),
         history_enabled=_read_bool(settings, "history_enabled", DEFAULT_HISTORY_ENABLED),
     )
@@ -194,6 +214,7 @@ def save_config(config: Config) -> Path:
         "search_limit": config.search_limit,
         "search_timeout": config.search_timeout,
         "outdated_timeout": config.outdated_timeout,
+        "outdated_ignore": config.outdated_ignore,
         "auto_confirm": config.auto_confirm,
         "history_enabled": config.history_enabled,
     }

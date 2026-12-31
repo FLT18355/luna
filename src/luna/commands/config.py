@@ -10,7 +10,9 @@ from rich.table import Table
 from rich.text import Text
 
 from luna.config import (
+    BOOL_KEYS,
     CONFIG_KEYS,
+    INT_KEYS,
     SETTABLE_KEYS,
     config_path,
     config_value,
@@ -20,6 +22,7 @@ from luna.config import (
     save_config,
 )
 from luna.errors import LunaError
+from luna.ignore import parse_ignore_rules
 from luna.registry import resolve_default, resolve_manager
 from luna.theme import console, info, success, warn
 
@@ -84,6 +87,12 @@ def render_config() -> None:
             style="luna.desc",
         ),
     )
+    ignore_text = (
+        Text(", ".join(config.outdated_ignore), style="luna.pink")
+        if config.outdated_ignore
+        else Text("（无）", style="luna.desc")
+    )
+    table.add_row("忽略更新的包", ignore_text)
     table.add_row("自动确认", Text(_on_off(config.auto_confirm), style="luna.desc"))
     table.add_row("记录操作历史", Text(_on_off(config.history_enabled), style="luna.desc"))
 
@@ -125,9 +134,11 @@ def config_set_cmd(
     [luna.pkg]luna config set search_limit 20[/]
     [luna.pkg]luna config set search_timeout 20[/]
     [luna.pkg]luna config set outdated_timeout 30[/]
+    [luna.pkg]luna config set outdated_ignore uv:luna,npm:typescript[/]
     [luna.pkg]luna config set auto_confirm true[/]
 
     配置项也可以带上 settings. 前缀（如 settings.search_limit）。
+    outdated_ignore 用逗号分隔，空字符串表示清空；也可以使用 luna config add / remove 增减。
     """
     key = normalize_config_key(key)
     config = load_config()
@@ -140,7 +151,7 @@ def config_set_cmd(
         success(f"默认包管理器已设置为 {cls.name}。")
         if not cls.available():
             warn(f"当前未检测到 {cls.name}（找不到命令 {cls.executable}），安装后即可使用。")
-    elif key in {"search_cache_ttl", "search_limit", "outdated_timeout", "search_timeout"}:
+    elif key in INT_KEYS:
         try:
             number = int(value)
         except ValueError as exc:
@@ -160,7 +171,15 @@ def config_set_cmd(
         else:
             message = f"更新检查超时已设置为 {number} 秒。"
             success(message if number > 0 else "更新检查超时已设置为不限制。")
-    elif key in {"auto_confirm", "history_enabled"}:
+    elif key == "outdated_ignore":
+        rules = parse_ignore_rules(value)
+        config.outdated_ignore = rules
+        save_config(config)
+        if rules:
+            success(f"已忽略更新检查中的 {len(rules)} 条规则：{', '.join(rules)}")
+        else:
+            success("已清空更新检查的忽略列表。")
+    elif key in BOOL_KEYS:
         flag = parse_bool(value)
         setattr(config, key, flag)
         save_config(config)
@@ -174,6 +193,67 @@ def config_set_cmd(
         matches = difflib.get_close_matches(key, CONFIG_KEYS, n=1, cutoff=0.6)
         hint = f"，你是不是想输入 {matches[0]}？" if matches else ""
         raise LunaError(f"未知的配置项：{key}{hint}（支持：{', '.join(SETTABLE_KEYS)}）")
+
+
+def _update_ignore_list(values: list[str], *, add: bool) -> None:
+    rules = parse_ignore_rules(values)
+    if not rules:
+        raise LunaError("请至少提供一个忽略规则，例如 uv:luna。")
+    config = load_config()
+    changed: list[str] = []
+    if add:
+        for rule in rules:
+            if rule not in config.outdated_ignore:
+                config.outdated_ignore.append(rule)
+                changed.append(rule)
+        if not changed:
+            info("这些规则已经在忽略列表里了。")
+            return
+        save_config(config)
+        success(f"已添加忽略规则：{', '.join(changed)}")
+    else:
+        for rule in rules:
+            if rule in config.outdated_ignore:
+                config.outdated_ignore.remove(rule)
+                changed.append(rule)
+        if not changed:
+            info("忽略列表里没有这些规则。")
+            return
+        save_config(config)
+        success(f"已移除忽略规则：{', '.join(changed)}")
+
+
+@config_app.command("add")
+def config_add_cmd(
+    key: Annotated[str, typer.Argument(help="列表型配置项（目前支持 outdated_ignore）")],
+    values: Annotated[list[str], typer.Argument(help="要添加的值，可提供多个或用逗号分隔")],
+) -> None:
+    """向列表型配置项添加值。
+
+    [dim]示例：[/dim]
+    [luna.pkg]luna config add outdated_ignore uv:luna[/]
+    [luna.pkg]luna config add outdated_ignore npm:typescript npm:@types/*[/]
+    """
+    key = normalize_config_key(key)
+    if key != "outdated_ignore":
+        raise LunaError("目前只能向 outdated_ignore 添加值；enabled 请通过 luna use 管理。")
+    _update_ignore_list(values, add=True)
+
+
+@config_app.command("remove")
+def config_remove_cmd(
+    key: Annotated[str, typer.Argument(help="列表型配置项（目前支持 outdated_ignore）")],
+    values: Annotated[list[str], typer.Argument(help="要移除的值，可提供多个或用逗号分隔")],
+) -> None:
+    """从列表型配置项移除值。
+
+    [dim]示例：[/dim]
+    [luna.pkg]luna config remove outdated_ignore uv:luna[/]
+    """
+    key = normalize_config_key(key)
+    if key != "outdated_ignore":
+        raise LunaError("目前只能从 outdated_ignore 移除值；enabled 请通过 luna use 管理。")
+    _update_ignore_list(values, add=False)
 
 
 @config_app.command("path")
