@@ -10,6 +10,7 @@
 - [安装](#安装)
 - [快速开始](#快速开始)
 - [命令一览](#命令一览)
+- [全局 Skills 管理](#全局-skills-管理)
 - [支持的管理器](#支持的管理器)
 - [配置](#配置)
 - [缓存](#缓存)
@@ -27,6 +28,7 @@
 - 用 `管理器:包` 前缀临时指定包管理器，例如 `luna i bun:@scope/pkg@1.0.0 -g --trust`
 - 支持 `uv`（uv tool）和 `mise`（版本/工具管理），`mise` 的带冒号标识符可原样透传
 - 用 `luna use <管理器>` 把包管理器纳入 luna，并设为默认管理器
+- 独立的 `luna skills` 命令组管理全局 skills（默认 `~/.agents/skills/`）：安装、更新、移除、搜索、查看详情、初始化模板，以及链接到 Claude Code / OpenCode / Codex 等 agent 目录
 - 没有配置时自动探测系统中可用的包管理器（系统包管理器优先）
 - 搜索、列表、更新检查和管理器详情等只读命令直接解析底层输出，展示为统一表格
 - 搜索结果本地缓存（可配置有效期和显示上限），支持强制刷新
@@ -106,6 +108,14 @@ luna outdated
 
 # 查看操作历史
 luna history
+
+# 管理全局 skills：搜索、安装、查看、更新和移除
+luna skills search git
+luna skills add owner/repo --skill my-skill
+luna skills list
+luna skills info my-skill
+luna skills update --check
+luna skills rm my-skill
 ```
 
 ## 命令一览
@@ -134,7 +144,19 @@ luna history
 | `luna config get <键>` | — | 读取配置项（纯文本输出） |
 | `luna config set <键> <值>` | — | 修改配置项 |
 | `luna config path` | — | 输出配置文件路径 |
-| `luna doctor` | — | 检查运行环境和包管理器可用性 |
+| `luna doctor` | — | 检查运行环境、配置、包管理器和全局 skills 状态 |
+| `luna skills` | — | 不带子命令时等价于 `luna skills list`，列出全局已安装的 skills |
+| `luna skills list` | `ls` | 列出全局已安装的 skills，支持 `--json` |
+| `luna skills install <来源>` | `i`, `add` | 从 GitHub / Git / 本地目录安装全局 skills，并链接到 agent 目录 |
+| `luna skills remove <名称...>` | `rm`, `uninstall` | 移除全局 skills、相关软链接和锁文件记录；支持 `--all` |
+| `luna skills update [名称...]` | `up`, `upgrade` | 从锁文件记录的来源更新 skills；支持 `--check`、`--dry-run` |
+| `luna skills search <关键词>` | `s`, `find` | 在 skills.sh 搜索全局 skills；`--local` 只搜索本地已安装项 |
+| `luna skills info <名称>` | `show` | 查看已安装 skill 的路径、来源、commit、链接的 agent 和文件列表 |
+| `luna skills init <名称>` | — | 创建新的 `SKILL.md` 模板（支持 `--project` 创建到项目目录） |
+| `luna skills link <名称...>` | — | 把已安装的全局 skill 链接到各 agent 的 skills 目录 |
+| `luna skills unlink <名称...>` | — | 移除 agent 目录中指向全局 skills 的软链接（保留共享目录） |
+| `luna skills sync` | — | 为全部已安装 skills 补齐 agent 链接并清理失效的共享链接 |
+| `luna skills path` | — | 输出全局 skills 目录路径（快速路径，纯文本） |
 
 ### install 的选项
 
@@ -186,6 +208,96 @@ luna history
 - `luna history -s pacman` 按关键词过滤命令
 - `luna history --json` 每行输出一条 JSON，方便脚本处理
 - `luna history --clear` 清空历史；记录关闭时也会给出提示
+
+## 全局 Skills 管理
+
+`luna skills` 是独立于包管理器的命令组，用来管理安装在全局共享目录中的 agent skills（[Agent Skills](https://agentskills.io/) 规范，每个 skill 是一个包含 `SKILL.md` 的目录）。
+
+### 目录与锁文件
+
+| 位置 | 默认路径 | 环境变量覆盖 |
+| --- | --- | --- |
+| 共享 skills 目录 | `~/.agents/skills/` | `LUNA_SKILLS_DIR` |
+| 锁文件（兼容 `npx skills` v3） | `~/.agents/.skill-lock.json`；设置了 `XDG_STATE_HOME` 时默认 `$XDG_STATE_HOME/skills/.skill-lock.json` | `LUNA_SKILLS_LOCK` |
+
+锁文件记录每个 skill 的来源类型、来源地址、`skillPath`、`skillFolderHash`、`commit`、`installedAt`、`updatedAt` 等信息。写回时会保留未知的顶层字段、`dismissed` 以及未知条目字段，可以和 `npx skills` 等其他工具共用同一个锁文件。
+
+### 支持的 Agent 目录
+
+安装或链接 skill 时，默认只会在当前检测到的 agent 中创建软链接（通过 agent 配置目录的父目录是否存在来判断）。可以用 `--agent auto`、`--agent all`、`--agent none` 或具体名称控制目标，`--agent` 支持重复传入和逗号分隔。
+
+| Agent | 名称 / 别名 | 全局 skills 目录 |
+| --- | --- | --- |
+| Claude Code | `claude-code` / `claude` | `~/.claude/skills/`（遵循 `CLAUDE_CONFIG_DIR`） |
+| OpenCode | `opencode` / `agents` | `~/.config/opencode/skills/`（遵循 `XDG_CONFIG_HOME`） |
+| Codex | `codex` | `~/.codex/skills/`（遵循 `CODEX_HOME`） |
+| Cursor | `cursor` | `~/.cursor/skills/` |
+| Gemini CLI | `gemini-cli` / `gemini` | `~/.gemini/skills/` |
+| GitHub Copilot | `github-copilot` / `copilot` | `~/.copilot/skills/` |
+| Cline | `cline` | `~/.cline/skills/` |
+| Windsurf | `windsurf` | `~/.codeium/windsurf/skills/` |
+| Hermes Agent | `hermes-agent` / `hermes` | `~/.hermes/skills/` |
+
+软链接指向共享目录中的 skill，因此更新或移除共享目录后所有 agent 都会同步看到变化。`luna skills rm` 和 `luna skills unlink` 只会删除指向共享目录的软链接，不会删除 agent 目录里独立安装的真实目录；遇到同名冲突时会保留原目录并提示。
+
+### 子命令
+
+| 子命令 | 说明 |
+| --- | --- |
+| `luna skills` / `luna skills list` | 列出全局已安装的 skills：名称、版本、来源、已链接的 agent 和描述；支持 `--json`。空目录和缺少合法 `SKILL.md` 的无效项也会被容忍并标记出来 |
+| `luna skills install <来源>` | 安装 skill（别名 `i`、`add`），详见下方 |
+| `luna skills remove <名称...>` | 移除指定 skill 或 `--all` 移除全部（别名 `rm`、`uninstall`），同时清理软链接和锁文件记录；支持 `--dry-run`、`-y`、`--json` |
+| `luna skills update [名称...]` | 按来源分组检查并更新（别名 `up`、`upgrade`）：先用 `git ls-remote` 查询最新 commit，跳过没有变化的项，需要时浅克隆仓库并复制新版本；本地来源通过内容哈希检测变化；支持 `--check`、`--dry-run`、`-y`、`--json` |
+| `luna skills search <关键词>` | 调用 `https://skills.sh/api/search` 搜索（别名 `s`、`find`），支持 `--limit/-n`、`--json`、`--local`；网络超时或失败时降级为本地搜索并给出提示 |
+| `luna skills info <名称>` | 显示路径、描述、来源、commit、安装 / 更新时间、已链接 agent 和文件列表；支持 `--json`（别名 `show`） |
+| `luna skills init <名称>` | 在共享目录创建 `SKILL.md` 模板；`-d/--description` 写入描述，`-p/--project` 创建到当前项目的 `.agents/skills/`，`--force` 覆盖已存在的 `SKILL.md` |
+| `luna skills link <名称...>` | 为指定 skill 或 `--all` 创建 agent 软链接；支持 `--agent`、`--force`、`--dry-run` |
+| `luna skills unlink <名称...>` | 移除指定 skill 或 `--all` 的 agent 软链接，保留共享目录；支持 `--agent`、`--force`、`--dry-run` |
+| `luna skills sync` | 为全部已安装 skills 补齐 agent 软链接，并清理指向共享目录的失效链接（`--prune/--no-prune`，默认开启）；支持 `--agent`、`--force`、`--dry-run` |
+| `luna skills path` | 输出共享 skills 目录路径（走轻量快速路径，适合脚本使用） |
+
+### 安装来源与选项
+
+`luna skills install` 支持这些来源：
+
+- GitHub 简写：`owner/repo`、`owner/repo/subpath`
+- GitHub 链接：`https://github.com/owner/repo`、`https://github.com/owner/repo/tree/main/skills/foo`、`.../blob/main/skills/foo/SKILL.md`、`git@github.com:owner/repo.git`
+- skills.sh 页面链接：`https://skills.sh/owner/repo/skill-name`
+- 其他 Git 地址：`https://`、`http://`、`ssh://`、`git://`、`file://`（例如自托管仓库或本地测试仓库）
+- 本地目录或 `SKILL.md` 文件路径
+
+Git 下载通过 `git clone --depth 1` 执行，会沿用本机 git 配置（例如 `url.*.insteadOf` 代理设置），不额外硬编码代理地址。
+
+常用选项：
+
+| 选项 | 说明 |
+| --- | --- |
+| `-s, --skill <名称或模式>` | 只安装匹配的 skill，可重复或逗号分隔；支持 glob（如 `foo-*`）和 `*` |
+| `--exclude <名称或模式>` | 跳过匹配的 skill，可重复或逗号分隔 |
+| `--all` | 安装来源中的全部 skills（不能和 `--skill` 同时使用） |
+| `--ref <ref>` | 指定 Git 分支、标签或 commit |
+| `-l, --list` | 只列出来源中可用的 skills（包含无效项的校验信息），不安装 |
+| `--force` | 覆盖已存在的同名 skill，并覆盖指向其他位置的软链接 |
+| `-a, --agent <agent>` | 指定链接目标：`auto`（默认，已检测到的 agent）、`all`、`none` 或具体名称；支持重复和逗号分隔 |
+| `--dry-run` | 只预览将要安装的 skills，不修改文件 |
+| `-y, --yes` | 自动确认（`auto_confirm` 配置同样生效） |
+| `--json` | 以 JSON 输出结果，方便脚本处理 |
+
+安装流程会扫描来源中的 `SKILL.md`（跳过 `.git`、`node_modules` 等目录），解析 frontmatter 中的 `name` 和 `description`：`name` 必须符合小写字母、数字和连字符组成的规范且不超过 64 个字符，`description` 非空且不超过 1024 个字符；缺少 `name` 时会回退使用目录名并给出警告。确认后会把 skill 目录原子复制到共享目录，再创建 agent 软链接并更新锁文件。
+
+如果来源中有多个 skills 且没有通过 `--skill` / `--all` / `--exclude` 明确选择，交互式终端会提供编号选择；非交互环境会报错并提示使用 `--skill` 或 `--all`。
+
+### 相关环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `LUNA_SKILLS_DIR` | `~/.agents/skills` | 覆盖共享 skills 目录 |
+| `LUNA_SKILLS_LOCK` | 见上 | 覆盖 skills 锁文件路径 |
+| `LUNA_SKILLS_GIT_TIMEOUT` | `120` | `git clone` 超时时间（秒） |
+| `LUNA_SKILLS_LS_REMOTE_TIMEOUT` | `20` | `git ls-remote` 超时时间（秒） |
+| `LUNA_SKILLS_SEARCH_TIMEOUT` | `15` | skills.sh 搜索超时时间（秒） |
+
+`luna doctor` 也会检查全局 skills 目录、锁文件、检测到的 agent 目录以及失效的软链接；`luna` 欢迎页会显示当前全局 skills 数量。
 
 ## 支持的管理器
 
@@ -252,7 +364,7 @@ history_enabled = true
 | `settings.search_limit` | `30` | `luna search` 默认显示的结果条数，`0` 表示不限制；`-n/--limit` 可临时覆盖 |
 | `settings.search_timeout` | `15` | `luna search` 单个管理器搜索的超时（秒），`0` 表示不限制 |
 | `settings.outdated_timeout` | `15` | `outdated` / 后台刷新检查单个管理器的超时（秒），`0` 表示不限制 |
-| `settings.auto_confirm` | `false` | 为 `true` 时，install / uninstall / upgrade / update / cache purge 自动加上确认选项（相当于默认 `-y`） |
+| `settings.auto_confirm` | `false` | 为 `true` 时，install / uninstall / upgrade / update / cache purge 以及 skills 的安装、移除、更新自动加上确认选项（相当于默认 `-y`） |
 | `settings.history_enabled` | `true` | 是否记录实际执行的底层命令历史 |
 
 `luna config` 显示当前配置；`luna config get <键>` 输出纯文本（`true` / `false`、逗号分隔的 `enabled` 等），适合脚本使用；`luna config set <键> <值>` 修改配置。配置项也可以带上 `settings.` 前缀，例如 `luna config get settings.search_limit`：
@@ -275,6 +387,8 @@ luna config set history_enabled false
 | `LUNA_CONFIG_DIR` | 覆盖配置目录（默认 `~/.config/luna`） |
 | `LUNA_CACHE_DIR` | 覆盖缓存目录（默认 `~/.cache/luna`） |
 | `LUNA_STATE_DIR` | 覆盖状态目录（默认 `~/.local/state/luna`，存放操作历史） |
+| `LUNA_SKILLS_DIR` | 覆盖全局 skills 共享目录（默认 `~/.agents/skills`） |
+| `LUNA_SKILLS_LOCK` | 覆盖 skills 锁文件路径（默认 `~/.agents/.skill-lock.json`） |
 
 ## 缓存
 
@@ -298,7 +412,7 @@ luna 自己的缓存位于 `~/.cache/luna/`（遵循 `XDG_CACHE_HOME`）：
 
 luna 针对启动速度做了这些优化：
 
-- 只输入 `luna`、`luna --version`、`luna version`、`luna config path`、`luna config get <键>`、`luna cache path`、`luna cache clear`、`luna daemon start/stop/run` 等高频路径走轻量快速路径，不加载 Typer / Rich
+- 只输入 `luna`、`luna --version`、`luna version`、`luna config path`、`luna config get <键>`、`luna cache path`、`luna cache clear`、`luna daemon start/stop/run`、`luna skills path` 等高频路径走表驱动的轻量快速路径（`luna/fastpath.py`），不加载 Typer / Rich
 - `luna managers` 首次探测时并行获取可用管理器的版本，之后使用版本缓存
 - 普通命令按需只加载所需的命令模块和管理器适配器，查看帮助时才加载额外主题；`luna cache purge` 只加载当前可用管理器的适配器
 - 管理器基类和命令执行器不再在导入时加载 Rich，后台守护进程和内部模块更轻量
@@ -321,7 +435,7 @@ luna daemon stop               # 停止守护进程
 
 ## 欢迎页与艺术字
 
-只输入 `luna` 时会显示左对齐的简化欢迎页：figlet 生成的艺术字、版本号、当前默认管理器、已纳入管理器、可用管理器数量、最近一次操作、当前目录的项目提示以及常用命令速查。终端较窄时会自动使用简短的 `luna` 标题并隐藏命令描述；艺术字使用 figlet 的 `ANSI Shadow` 字体生成，保存在 `src/luna/assets/banner.txt`，修改该文件即可更换启动艺术字。
+只输入 `luna` 时会显示左对齐的简化欢迎页：figlet 生成的艺术字、版本号、当前默认管理器、已纳入管理器、可用管理器数量、全局 skills 数量、最近一次操作、当前目录的项目提示以及常用命令速查。终端较窄时会自动使用简短的 `luna` 标题并隐藏命令描述；艺术字使用 figlet 的 `ANSI Shadow` 字体生成，保存在 `src/luna/assets/banner.txt`，修改该文件即可更换启动艺术字。
 
 `luna --help` 仍然展示完整命令列表和帮助信息。
 

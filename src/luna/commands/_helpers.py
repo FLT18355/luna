@@ -92,6 +92,18 @@ def resolve_package_groups(
     return list(groups.items())
 
 
+def auto_confirm(yes: bool) -> bool:
+    """合并 -y 选项与配置里的 auto_confirm；配置读取失败时只按 -y 判断。"""
+    if yes:
+        return True
+    try:
+        from luna.config import load_config
+
+        return load_config().auto_confirm
+    except LunaError:
+        return False
+
+
 def warn_ignored_install_flags(mgr: PackageManager, opts: InstallOptions, *, trust: bool = True) -> None:
     """提示用户某些安装选项会被当前管理器忽略。"""
     if opts.global_ and not mgr.supports_global:

@@ -14,6 +14,7 @@ from luna.config import Config, load_config
 from luna.errors import LunaError
 from luna.history import last_entry
 from luna.probe import available_map, default_manager
+from luna.skills.locations import count_installed_skills
 from luna.term import color_enabled, paint
 
 BANNER_COLORS = ("purple", "lavender", "mauve", "pink", "purple", "lavender", "pink")
@@ -29,6 +30,8 @@ QUICK_COMMANDS: tuple[tuple[str, str], ...] = (
     ("luna managers [管理器]", "查看管理器列表或详情"),
     ("luna history", "查看最近的操作记录"),
     ("luna cache purge", "清理所有可用包管理器的缓存"),
+    ("luna skills", "管理全局 skills（安装 / 更新 / 搜索）"),
+    ("luna skills add <来源>", "安装全局 skill 并链接到已检测到的 agent"),
 )
 
 PROJECT_HINTS: tuple[tuple[str, str], ...] = (
@@ -129,8 +132,9 @@ def render_welcome() -> None:
     available_count = sum(1 for path in available.values() if path)
     recent = last_entry()
     project_hint = _project_hint()
+    skills_count = count_installed_skills()
 
-    labels = ["默认管理器", "已纳入", "管理器"]
+    labels = ["默认管理器", "已纳入", "管理器", "全局 Skills"]
     if recent is not None:
         labels.append("最近操作")
     if project_hint:
@@ -160,6 +164,14 @@ def render_welcome() -> None:
             enabled=color,
         ),
     )
+
+    if skills_count:
+        skills_value = _paint(f"{skills_count} 个", "lavender", enabled=color) + _paint(
+            "  ·  luna skills 查看", "subtext", enabled=color
+        )
+    else:
+        skills_value = _paint("（无，luna skills add <来源> 安装）", "subtext", enabled=color)
+    status_row("全局 Skills", skills_value)
 
     if recent is not None:
         command = shlex.join(recent.argv)

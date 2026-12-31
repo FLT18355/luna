@@ -99,17 +99,18 @@ def print_command(command: Command) -> None:
     console.print(f"[luna.muted]→[/] [luna.cmd]{command.render()}[/]")
 
 
-def _can_prompt() -> bool:
+def can_prompt() -> bool:
+    """当前是否处于可交互终端。"""
     try:
         return sys.stdin.isatty() and sys.stdout.isatty()
     except (OSError, ValueError):
         return False
 
 
-def _ask_confirm(count: int) -> bool:
-    """在交互式终端里确认是否执行命令。"""
+def ask_confirm(prompt: str) -> bool:
+    """在交互式终端里询问一个 y/N 确认问题。"""
     try:
-        sys.stdout.write(f"即将执行以上 {count} 条命令，确认继续？[y/N] ")
+        sys.stdout.write(f"{prompt} [y/N] ")
         sys.stdout.flush()
         answer = sys.stdin.readline()
     except (OSError, KeyboardInterrupt):
@@ -140,7 +141,9 @@ def execute(
         console.print("[luna.warn]dry-run 模式，以上命令没有实际执行。[/]")
         return
 
-    if ask and _can_prompt() and not _ask_confirm(len(commands)):
+    if ask and can_prompt() and not ask_confirm(
+        f"即将执行以上 {len(commands)} 条命令，确认继续？"
+    ):
         raise LunaError("已取消，没有执行任何命令。")
 
     failures: list[str] = []

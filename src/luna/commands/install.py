@@ -9,12 +9,12 @@ import typer
 from luna.commands._helpers import (
     EXTRA_ARGS_CONTEXT,
     add_command,
+    auto_confirm,
     ready_manager,
     resolve_package_groups,
     split_passthrough,
     warn_ignored_install_flags,
 )
-from luna.config import load_config
 from luna.errors import LunaError
 from luna.models import InstallOptions
 from luna.runner import execute
@@ -73,7 +73,7 @@ def register(app: typer.Typer) -> None:
         if not packages:
             raise LunaError("请至少指定一个要安装的包，例如：luna i ripgrep 或 luna i uv:ruff -g。")
         groups = resolve_package_groups(packages, manager)
-        yes = yes or load_config().auto_confirm
+        yes = auto_confirm(yes)
 
         pending = []
         for name, pkgs in groups:
@@ -114,7 +114,7 @@ def register(app: typer.Typer) -> None:
             raise LunaError("请至少指定一个要卸载的包，例如：luna rm ripgrep 或 luna rm -g uv:ruff。")
 
         groups = resolve_package_groups(packages, manager)
-        yes = yes or load_config().auto_confirm
+        yes = auto_confirm(yes)
         pending = []
         for name, pkgs in groups:
             mgr = ready_manager(name)

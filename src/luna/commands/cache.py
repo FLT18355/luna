@@ -18,7 +18,7 @@ from luna.cache import (
     search_cache_dir,
 )
 from luna.catalog import MANAGER_NAME_TO_MODULE
-from luna.commands._helpers import add_command, ready_manager
+from luna.commands._helpers import add_command, auto_confirm, ready_manager
 from luna.config import load_config
 from luna.daemon import status as daemon_status
 from luna.errors import LunaError
@@ -264,5 +264,5 @@ def cache_purge_cmd(
         return
 
     info(f"目标管理器：{'、'.join(mgr.name for mgr in targets)}")
-    yes = yes or load_config().auto_confirm
+    yes = auto_confirm(yes)
     execute(pending, dry_run=dry_run, ask=not yes, continue_on_error=True)

@@ -51,7 +51,8 @@ app = typer.Typer(
         "统一多个包管理器的命令行工具。\n\n"
         "用 [luna.pkg]管理器:包[/] 前缀指定某个管理器，或者用 [luna.pkg]luna use[/] 设置默认管理器。\n"
         "只输入 [luna.pkg]luna[/] 可查看欢迎页；[luna.pkg]luna cache purge[/] 清理所有可用包管理器的缓存。\n"
-        "[luna.pkg]luna daemon start[/] 可启用后台缓存刷新。"
+        "[luna.pkg]luna daemon start[/] 可启用后台缓存刷新；"
+        "[luna.pkg]luna skills add owner/repo[/] 可安装并管理全局 skills。"
     ),
     no_args_is_help=False,
     invoke_without_command=True,
@@ -111,6 +112,7 @@ _GROUP_MODULES: dict[str, str] = {
     "cache": "luna.commands.cache",
     "config": "luna.commands.config",
     "daemon": "luna.commands.daemon",
+    "skills": "luna.commands.skills",
 }
 
 
@@ -132,8 +134,8 @@ def _register_commands(target: str | None = None) -> None:
 
     if not selected:
         selected = [module_name for module_name, _ in _COMMAND_MODULES]
-        for name in _GROUP_MODULES:
-            module = import_module(_GROUP_MODULES[name])
+        for name, module_name in _GROUP_MODULES.items():
+            module = import_module(module_name)
             app.add_typer(getattr(module, f"{name}_app"), name=name)
 
     for module_name in selected:

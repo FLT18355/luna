@@ -22,6 +22,9 @@ from luna.paths import cache_dir
 from luna.probe import available_map
 from luna.registry import resolve_default
 from luna.runner import is_root, privilege_tool
+from luna.skills.agents import broken_links, detect_agents
+from luna.skills.locations import count_installed_skills, lock_path, skills_root
+from luna.skills.lock import load_lock
 from luna.theme import console, info, success
 
 
@@ -84,6 +87,42 @@ def register(app: typer.Typer) -> None:
         if not config.history_enabled:
             issues.append("操作历史记录已关闭，可用 luna config set history_enabled true 开启。")
 
+        skills_dir = skills_root()
+        skills_count = count_installed_skills()
+        skills_text = Text(str(skills_dir), style="luna.accent")
+        if skills_dir.is_dir():
+            skills_text.append(f"（{skills_count} 个 skills）", style="luna.desc")
+        else:
+            skills_text.append("（尚未创建）", style="luna.desc")
+        table.add_row("全局 Skills", skills_text)
+
+        lock_file = lock_path()
+        lock_text = Text(str(lock_file), style="luna.accent")
+        try:
+            lock_data = load_lock()
+        except LunaError as exc:
+            lock_text.append("（读取失败）", style="luna.err")
+            issues.append(f"skills 锁文件读取失败：{exc}")
+        else:
+            if lock_file.exists():
+                lock_text.append(f"（记录 {len(lock_data.skills)} 个）", style="luna.desc")
+            else:
+                lock_text.append("（尚未创建）", style="luna.desc")
+        table.add_row("Skills 锁文件", lock_text)
+
+        skill_agents = detect_agents()
+        broken = broken_links()
+        if skill_agents:
+            agents_text = Text("、".join(spec.key for spec in skill_agents), style="luna.accent")
+        else:
+            agents_text = Text("（未检测到）", style="luna.desc")
+        if broken:
+            agents_text.append(f"（{len(broken)} 个失效链接）", style="luna.warn")
+            issues.append(
+                f"发现 {len(broken)} 个失效的 skills 软链接，可运行 luna skills sync 清理。"
+            )
+        table.add_row("Skills Agent", agents_text)
+
         daemon = daemon_status()
         if daemon.running:
             daemon_text = Text("运行中", style="luna.ok")
@@ -120,3 +159,5 @@ def register(app: typer.Typer) -> None:
             success("环境检查通过，没有发现明显问题。")
         if not daemon.running:
             info("提示：luna daemon start 可启用后台缓存刷新（可选），让版本和更新检查更快。")
+        if skills_count == 0:
+            info("提示：luna skills add owner/repo 可安装全局 skills（默认目录 ~/.agents/skills/）。")

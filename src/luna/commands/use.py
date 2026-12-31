@@ -226,8 +226,12 @@ def register(app: typer.Typer) -> None:
         [luna.pkg]luna use --list[/]          查看所有管理器
         """
         if list_all:
+            if name is not None or remove or no_default:
+                raise LunaError("--list 不能和包管理器名称、--remove 或 --no-default 同时使用。")
             render_managers_table()
             return
+        if remove and no_default:
+            raise LunaError("--remove 和 --no-default 不能同时使用。")
 
         config = load_config()
         if name is None:

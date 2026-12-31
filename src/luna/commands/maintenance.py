@@ -9,11 +9,11 @@ import typer
 from luna.commands._helpers import (
     EXTRA_ARGS_CONTEXT,
     add_command,
+    auto_confirm,
     ready_manager,
     resolve_package_groups,
     split_passthrough,
 )
-from luna.config import load_config
 from luna.errors import LunaError
 from luna.models import InstallOptions
 from luna.registry import all_managers, resolve_default, resolve_manager
@@ -47,7 +47,7 @@ def register(app: typer.Typer) -> None:
         if not mgr.supports("update"):
             supported = [m.name for m in all_managers() if m.supports("update")]
             raise LunaError(f"{mgr.name} 不支持刷新索引（支持：{', '.join(supported)}）")
-        yes = yes or load_config().auto_confirm
+        yes = auto_confirm(yes)
         execute(mgr.update(), dry_run=dry_run, ask=not yes)
 
     @add_command(app, "upgrade", ("up",), context_settings=EXTRA_ARGS_CONTEXT)
@@ -88,7 +88,7 @@ def register(app: typer.Typer) -> None:
             name = resolve_manager(manager).name if manager else resolve_default()
             groups = [(name, [])]
 
-        yes = yes or load_config().auto_confirm
+        yes = auto_confirm(yes)
         pending = []
         for name, pkgs in groups:
             mgr = ready_manager(name)

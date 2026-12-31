@@ -7,165 +7,16 @@ import sys
 __version__ = "0.1.4"
 
 
-def _daemon_interval(args: list[str]) -> int:
-    """解析后台守护进程的刷新间隔参数。"""
-    interval = 1800
-    index = 2
-    while index < len(args):
-        arg = args[index]
-        if arg == "--interval" and index + 1 < len(args):
-            try:
-                interval = int(args[index + 1])
-            except ValueError:
-                pass
-            index += 2
-            continue
-        if arg.startswith("--interval="):
-            try:
-                interval = int(arg.split("=", 1)[1])
-            except ValueError:
-                pass
-        index += 1
-    return interval
-
-
-def _parse_interval_args(rest: list[str]) -> tuple[int, bool]:
-    """严格解析 daemon start 的间隔参数，不认识的参数交给完整 CLI 处理。"""
-    interval = 1800
-    index = 0
-    while index < len(rest):
-        arg = rest[index]
-        if arg in {"-i", "--interval"}:
-            if index + 1 >= len(rest):
-                return interval, False
-            try:
-                interval = int(rest[index + 1])
-            except ValueError:
-                return interval, False
-            index += 2
-            continue
-        if arg.startswith("--interval="):
-            try:
-                interval = int(arg.split("=", 1)[1])
-            except ValueError:
-                return interval, False
-            index += 1
-            continue
-        return interval, False
-    return interval, True
-
-
 def main() -> None:
     """控制台脚本入口。
 
-    无参数、版本、配置读取、缓存清理和守护进程等高频命令走轻量快速路径，
-    避免加载 Typer / Rich；普通命令也会按需只加载需要的模块。
+    无参数、版本、配置读取、缓存清理、守护进程和 ``skills path`` 等高频命令
+    走轻量快速路径，避免加载 Typer / Rich；普通命令也会按需只加载需要的模块。
     """
-    args = sys.argv[1:]
-    if not args:
-        from luna.welcome import render_welcome
+    from luna.fastpath import dispatch_fast_path
 
-        render_welcome()
+    if dispatch_fast_path(sys.argv[1:]):
         return
-    if args[0] in {"--version", "-V"} and len(args) == 1:
-        sys.stdout.write(f"luna {__version__}\n")
-        return
-    if args == ["version"]:
-        sys.stdout.write(f"luna {__version__}\n")
-        return
-    if args == ["config", "path"]:
-        from luna.paths import config_dir
-
-        sys.stdout.write(str(config_dir() / "config.toml") + "\n")
-        return
-    if args == ["cache", "path"]:
-        from luna.paths import cache_dir
-
-        sys.stdout.write(str(cache_dir() / "search") + "\n")
-        return
-    if args in (["cache", "clear"], ["cache", "clean"], ["cache", "rm"]):
-        from luna.cache import clear_cache, human_size
-        from luna.term import note, ok
-
-        count, freed = clear_cache()
-        if count == 0:
-            note("缓存已经是空的。")
-        else:
-            ok(f"已清除 {count} 个缓存文件，释放 {human_size(freed)}。")
-        return
-    if args == ["daemon", "stop"]:
-        from luna.daemon import stop as stop_daemon
-        from luna.errors import LunaError
-        from luna.term import fail, note, ok
-
-        try:
-            stopped, pid = stop_daemon()
-        except LunaError as exc:
-            fail(str(exc))
-            raise SystemExit(1) from None
-        if stopped:
-            ok(f"已停止守护进程（PID {pid}）。")
-        else:
-            note("守护进程当前没有运行。")
-        return
-    if args[:2] == ["daemon", "start"] and not any(arg in {"-h", "--help"} for arg in args[2:]):
-        interval, parsed = _parse_interval_args(args[2:])
-        if parsed:
-            from luna.daemon import MIN_INTERVAL, start as start_daemon
-            from luna.errors import LunaError
-            from luna.term import fail, note, ok
-
-            try:
-                if interval < MIN_INTERVAL:
-                    raise LunaError(f"刷新间隔不能小于 {MIN_INTERVAL} 秒。")
-                started, pid = start_daemon(interval)
-            except LunaError as exc:
-                fail(str(exc))
-                raise SystemExit(1) from None
-            if started:
-                ok(f"守护进程已启动（PID {pid}），每 {interval} 秒刷新一次缓存。")
-                note("首次刷新在后台进行，可使用 luna daemon status 查看进度。")
-            else:
-                note(f"守护进程已经在运行（PID {pid}）。")
-            return
-    if len(args) == 3 and args[:2] == ["config", "get"]:
-        try:
-            from luna.config import (
-                CONFIG_KEYS,
-                config_value,
-                load_config,
-                normalize_config_key,
-            )
-            from luna.errors import LunaError
-
-            key = normalize_config_key(args[2])
-            if key in CONFIG_KEYS:
-                config = load_config()
-                if key == "default" and not config.default:
-                    from luna.probe import default_manager_name
-
-                    value = config_value(
-                        config,
-                        key,
-                        detect_default=lambda: default_manager_name(config),
-                    )
-                else:
-                    value = config_value(config, key)
-                sys.stdout.write(value + "\n")
-                return
-            raise LunaError("unknown key")
-        except Exception:
-            # 出错时交给完整 CLI，保证错误提示与主题样式一致
-            pass
-    if (
-        len(args) >= 2
-        and args[:2] == ["daemon", "run"]
-        and not any(arg in {"-h", "--help"} for arg in args[2:])
-    ):
-        from luna.daemon import run_daemon
-
-        raise SystemExit(run_daemon(_daemon_interval(args)))
-
     from luna.cli import main as cli_main
 
     cli_main()
