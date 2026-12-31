@@ -506,4 +506,4 @@ uv build
 
 ## 发布
 
-推送 `v*` 格式的标签（例如 `v0.1.4`）会触发 `.github/workflows/release.yml`：使用 `uv build` 构建 wheel 和 `.tar.gz` 源码包，检查两种产物都存在后上传到对应标签的 GitHub Release；如果 Release 已存在则会覆盖同名附件。
+推送 `v*` 格式的标签（例如 `v0.1.5`）会触发 `.github/workflows/release.yml`：使用 `uv build` 构建 wheel 和 `.tar.gz` 源码包，检查两种产物都存在后上传到对应标签的 GitHub Release；如果 Release 已存在则会覆盖同名附件。
