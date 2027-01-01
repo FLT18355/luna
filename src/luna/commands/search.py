@@ -10,7 +10,7 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from luna.commands._helpers import add_command, ready_manager
+from luna.commands._helpers import add_command, complete_manager, ready_manager
 from luna.config import load_config
 from luna.errors import LunaError
 from luna.models import SearchResult
@@ -102,7 +102,7 @@ def register(app: typer.Typer) -> None:
         query: Annotated[list[str], typer.Argument(help="搜索关键词")] = [],
         manager: Annotated[
             str | None,
-            typer.Option("-m", "--manager", help="指定包管理器（默认使用当前默认管理器）"),
+            typer.Option("-m", "--manager", autocompletion=complete_manager, help="指定包管理器（默认使用当前默认管理器）"),
         ] = None,
         all_managers_flag: Annotated[
             bool,

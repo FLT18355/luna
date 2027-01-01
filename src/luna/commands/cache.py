@@ -32,7 +32,7 @@ from luna.cache import (
     prune_cache,
 )
 from luna.catalog import MANAGER_NAME_TO_MODULE
-from luna.commands._helpers import add_command, auto_confirm, ready_manager
+from luna.commands._helpers import add_command, auto_confirm, complete_manager, ready_manager
 from luna.config import load_config
 from luna.daemon import DaemonStatus
 from luna.daemon import status as daemon_status
@@ -322,7 +322,7 @@ def cache_root(
 def cache_list_cmd(
     manager: Annotated[
         str | None,
-        typer.Option("-m", "--manager", help="只显示指定管理器的搜索缓存条目"),
+        typer.Option("-m", "--manager", autocompletion=complete_manager, help="只显示指定管理器的搜索缓存条目"),
     ] = None,
     expired: Annotated[
         bool,

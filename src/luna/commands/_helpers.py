@@ -53,6 +53,21 @@ def split_passthrough(args: list[str]) -> tuple[list[str], list[str]]:
     return packages, extra
 
 
+def complete_manager(ctx: Any, args: list[str], incomplete: str) -> list[tuple[str, str]]:
+    """给 -m/--manager 和 luna use 提供管理器名补全。"""
+    from luna.registry import all_managers
+
+    # ctx / args 由 Typer 传入，这里用不到
+    del ctx, args
+    results: list[tuple[str, str]] = []
+    for cls in sorted(all_managers(), key=lambda item: item.name):
+        if not cls.name.startswith(incomplete):
+            continue
+        status = "可用" if cls.available() else "未安装"
+        results.append((cls.name, status))
+    return results
+
+
 def ready_manager(name: str) -> PackageManager:
     """解析并确认管理器可用，返回实例。"""
     cls = resolve_manager(name)

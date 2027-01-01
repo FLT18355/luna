@@ -10,6 +10,7 @@ from luna.commands._helpers import (
     EXTRA_ARGS_CONTEXT,
     add_command,
     auto_confirm,
+    complete_manager,
     ready_manager,
     resolve_package_groups,
     split_passthrough,
@@ -27,7 +28,7 @@ def register(app: typer.Typer) -> None:
         ctx: typer.Context,
         manager: Annotated[
             str | None,
-            typer.Option("-m", "--manager", help="强制使用指定的包管理器"),
+            typer.Option("-m", "--manager", autocompletion=complete_manager, help="强制使用指定的包管理器"),
         ] = None,
         global_: Annotated[
             bool,
@@ -88,7 +89,7 @@ def register(app: typer.Typer) -> None:
         ctx: typer.Context,
         manager: Annotated[
             str | None,
-            typer.Option("-m", "--manager", help="强制使用指定的包管理器"),
+            typer.Option("-m", "--manager", autocompletion=complete_manager, help="强制使用指定的包管理器"),
         ] = None,
         global_: Annotated[
             bool,

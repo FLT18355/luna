@@ -12,6 +12,7 @@ from rich.text import Text
 from luna.commands._helpers import (
     EXTRA_ARGS_CONTEXT,
     add_command,
+    complete_manager,
     ready_manager,
     resolve_package_groups,
     split_passthrough,
@@ -27,7 +28,7 @@ def register(app: typer.Typer) -> None:
     def list_cmd(
         manager: Annotated[
             str | None,
-            typer.Option("-m", "--manager", help="指定包管理器（默认使用当前默认管理器）"),
+            typer.Option("-m", "--manager", autocompletion=complete_manager, help="指定包管理器（默认使用当前默认管理器）"),
         ] = None,
     ) -> None:
         """列出已安装的包。"""
@@ -73,7 +74,7 @@ def register(app: typer.Typer) -> None:
         ctx: typer.Context,
         manager: Annotated[
             str | None,
-            typer.Option("-m", "--manager", help="强制使用指定的包管理器"),
+            typer.Option("-m", "--manager", autocompletion=complete_manager, help="强制使用指定的包管理器"),
         ] = None,
         dry_run: Annotated[
             bool,

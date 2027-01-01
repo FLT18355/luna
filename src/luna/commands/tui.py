@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from luna.commands._helpers import add_command
+from luna.commands._helpers import add_command, complete_manager
 from luna.errors import LunaError
 from luna.theme import console
 
@@ -17,7 +17,7 @@ def register(app: typer.Typer) -> None:
     def tui_cmd(
         manager: Annotated[
             str | None,
-            typer.Option("-m", "--manager", help="启动时选中的包管理器"),
+            typer.Option("-m", "--manager", autocompletion=complete_manager, help="启动时选中的包管理器"),
         ] = None,
     ) -> None:
         """打开交互式包管理器控制台（Textual TUI）。

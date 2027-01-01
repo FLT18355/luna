@@ -10,7 +10,7 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from luna.commands._helpers import add_command
+from luna.commands._helpers import add_command, complete_manager
 from luna.config import Config, load_config, save_config
 from luna.errors import LunaError
 from luna.managers.base import ACTION_LABELS, PackageManager
@@ -202,7 +202,10 @@ def register(app: typer.Typer) -> None:
     def use_cmd(
         name: Annotated[
             str | None,
-            typer.Argument(help="要纳入并设为默认的包管理器；不填则显示当前配置"),
+            typer.Argument(
+                help="要纳入并设为默认的包管理器；不填则显示当前配置",
+                autocompletion=complete_manager,
+            ),
         ] = None,
         list_all: Annotated[
             bool,
@@ -277,7 +280,10 @@ def register(app: typer.Typer) -> None:
     def managers_cmd(
         name: Annotated[
             str | None,
-            typer.Argument(help="要查看详情的管理器名称；不填则列出全部管理器"),
+            typer.Argument(
+                help="要查看详情的管理器名称；不填则列出全部管理器",
+                autocompletion=complete_manager,
+            ),
         ] = None,
         refresh: Annotated[
             bool,
