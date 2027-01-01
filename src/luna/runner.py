@@ -107,15 +107,20 @@ def can_prompt() -> bool:
         return False
 
 
-def ask_confirm(prompt: str) -> bool:
-    """在交互式终端里询问一个 y/N 确认问题。"""
+def ask_confirm(prompt: str, *, default: bool = True) -> bool:
+    """在交互式终端里询问确认；直接回车取 default（默认确认）。"""
+    from luna.theme import console
+
+    hint = r"[luna.ok]\[Y/n][/]" if default else r"[luna.muted]\[y/N][/]"
     try:
-        sys.stdout.write(f"{prompt} [y/N] ")
-        sys.stdout.flush()
-        answer = sys.stdin.readline()
-    except (OSError, KeyboardInterrupt):
+        answer = console.input(f"[luna.warn]{prompt}[/] {hint} ")
+    except (EOFError, OSError, KeyboardInterrupt):
+        console.print()
         return False
-    return answer.strip().lower() in {"y", "yes"}
+    text = answer.strip().lower()
+    if not text:
+        return default
+    return text in {"y", "yes"}
 
 
 def execute(
@@ -141,10 +146,13 @@ def execute(
         console.print("[luna.warn]dry-run 模式，以上命令没有实际执行。[/]")
         return
 
-    if ask and can_prompt() and not ask_confirm(
-        f"即将执行以上 {len(commands)} 条命令，确认继续？"
-    ):
-        raise LunaError("已取消，没有执行任何命令。")
+    if ask and can_prompt():
+        count = f"{len(commands)} 条命令"
+        if not ask_confirm(f"即将执行以上 {count}，确认继续？"):
+            from luna.theme import warn
+
+            warn("已取消，没有执行任何命令。")
+            return
 
     failures: list[str] = []
     for command in commands:

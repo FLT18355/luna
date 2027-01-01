@@ -348,8 +348,11 @@ def _prompt_select_skills(candidates: list[DiscoveredSkill]) -> list[DiscoveredS
         )
     console.print(table)
     try:
-        answer = input("选择要安装的编号（如 1,3；a 全部；直接回车取消）：").strip()
+        answer = console.input(
+            "[luna.warn]选择要安装的编号[/] [luna.muted]（如 1,3；a 全部；直接回车取消）[/] "
+        ).strip()
     except (EOFError, KeyboardInterrupt):
+        console.print()
         raise LunaError("已取消。") from None
     if not answer:
         raise LunaError("已取消，没有选择任何 skill。")

@@ -208,7 +208,7 @@ luna skills update -p --check
 
 `--global` 和 `--dev` 不能同时使用。不在 luna 选项列表里的未知选项会原样透传给底层包管理器；带值的透传选项请使用 `--opt=value` 形式（例如 `luna i -m bun foo --cwd=/tmp`）。如果当前管理器不支持某个选项（例如给 pacman 传 `-g`），会给出提示并忽略。
 
-在交互式终端中，`install`、`uninstall`、`upgrade`、`update` 和 `cache purge` 会先列出将要执行的命令并询问是否继续；输入 `y` 才会执行。使用 `-y` / `--yes` 或开启配置 `auto_confirm` 可跳过确认；`--dry-run` 和非交互环境（管道、脚本）不会询问。
+在交互式终端中，`install`、`uninstall`、`upgrade`、`update` 和 `cache purge` 会先列出将要执行的命令并询问是否继续；直接回车（或输入 `y`）即执行，输入 `n` 取消。使用 `-y` / `--yes` 或开启配置 `auto_confirm` 可跳过确认；`--dry-run` 和非交互环境（管道、脚本）不会询问。
 
 说明：
 

@@ -45,6 +45,101 @@ def _configure_help_theme() -> None:
     ru.STYLE_OPTIONS_TABLE_FIRST_COLUMN = "bold #cba6f7"
 
 
+def _localize_typer() -> None:
+    """把 Typer 内置的英文提示换成中文（用法、面板标题、--help 说明等）。"""
+    import typer.rich_utils as ru
+    from typer._click import formatting
+    from typer._click.core import Command
+
+    ru.OPTIONS_PANEL_TITLE = "选项"
+    ru.COMMANDS_PANEL_TITLE = "命令"
+    ru.ARGUMENTS_PANEL_TITLE = "参数"
+    ru.ERRORS_PANEL_TITLE = "错误"
+    ru.ABORTED_TEXT = "已取消。"
+    ru.RICH_HELP = "运行 [blue]'{command_path} {help_option}'[/] 查看帮助。"
+    ru.REQUIRED_SHORT_STRING = "*"
+    ru.REQUIRED_LONG_STRING = "[必填]"
+
+    original_help_option = Command.get_help_option
+
+    def get_help_option(self, ctx):  # noqa: ANN001, ANN202 - 包装 Typer 内部实现
+        option = original_help_option(self, ctx)
+        if option is not None:
+            option.help = "显示帮助并退出"
+        return option
+
+    Command.get_help_option = get_help_option
+
+    # 帮助里不再显示 <str> / <bool> 这类类型噪音
+    from typer.core import TyperArgument, TyperOption
+
+    TyperOption.display_type_rich = lambda self, ctx: None  # noqa: ARG005
+    TyperArgument.display_type_rich = lambda self, ctx: None  # noqa: ARG005
+
+    # 补全相关的两个内置选项也换成中文
+    from typer import models
+    from typer import completion as typer_completion
+
+    for factory in (
+        typer_completion._install_completion_placeholder_function,
+        typer_completion._install_completion_no_auto_placeholder_function,
+    ):
+        for info in getattr(factory, "__defaults__", None) or ():
+            if not isinstance(info, models.OptionInfo):
+                continue
+            decls = " ".join(str(part) for part in (info.param_decls or ()))
+            if "--install-completion" in decls:
+                info.help = "为当前 shell 安装补全"
+            elif "--show-completion" in decls:
+                info.help = "显示补全脚本，方便手动安装"
+
+    # 常见的参数错误提示换成中文
+    from typer._click.exceptions import ClickException, NoSuchOption
+
+    replacements = (
+        ("No such option: ", "没有这个选项："),
+        ("No such command ", "没有这个命令 "),
+        ("Did you mean ", "你是想用 "),
+        ("Possible options: ", "可选："),
+        ("Missing option ", "缺少选项 "),
+        ("Missing argument ", "缺少参数 "),
+        ("Missing parameter: ", "缺少参数："),
+        ("Got unexpected extra argument", "多余的参数"),
+        ("Got unexpected extra option", "多余的选项"),
+        ("Invalid value for ", "无效的值 "),
+    )
+
+    import re
+
+    command_typo = re.compile(r"^No such command (?P<name>.*?)\. Did you mean (?P<sug>.*)\?$")
+
+    def translate(message: str) -> str:
+        typo = command_typo.match(message)
+        if typo is not None:
+            return f"没有这个命令 {typo['name']}，你是想用 {typo['sug']} 吗？"
+        for english, chinese in replacements:
+            message = message.replace(english, chinese)
+        return message
+
+    for exception in (ClickException, NoSuchOption):
+        original_format = exception.format_message
+
+        def format_message(self, _original=original_format):  # noqa: ANN001, ANN202
+            return translate(_original(self))
+
+        exception.format_message = format_message
+
+    original_usage = formatting.HelpFormatter.write_usage
+
+    def write_usage(self, prog, args="", prefix=None):  # noqa: ANN001, ANN202
+        return original_usage(self, prog, args, prefix or "用法: ")
+
+    formatting.HelpFormatter.write_usage = write_usage
+
+
+_localize_typer()
+
+
 app = typer.Typer(
     name="luna",
     help=(

@@ -19,6 +19,7 @@ uv build                    # 构建 wheel / sdist（需要 Python 3.14）
 - 包管理器适配器：`src/luna/managers/*.py` 用 `@register` 装饰 `PackageManager` 子类；注册是懒加载的，新增管理器必须同时更新 `src/luna/catalog.py` 的四个常量（`MANAGER_MODULES`、`MANAGER_NAME_TO_MODULE`、`DETECTION_ORDER`、`MANAGER_EXECUTABLES`）。`aur.py` 同时注册 `paru` 和 `yay`。
 - 适配器约定：能力由 `capabilities` frozenset 声明，基类 `require()` 统一报错；`install`/`uninstall`/`upgrade`/`info` 等方法**只返回 `list[Command]`**，不要自己执行，dry-run / 确认 / 提权（sudo/doas）/ 历史记录由 `runner.py` 与命令层统一处理；只读查询用 `capture()`（带 `LC_ALL=C` 与超时配置）。
 - 命令层：`src/luna/commands/` 每个模块提供 `register(app)`；复用 `commands/_helpers.py` 的 `add_command`（注册隐藏别名）、`resolve_package_groups`（`管理器:包` 前缀 + `-m`）、`auto_confirm`、`warn_ignored_install_flags`。所有修改操作都要支持 `--dry-run` 和 `-y`/`auto_confirm` 确认。
+- `cli.py:_localize_typer()` 会在导入时把 Typer 内置的英文提示（用法、面板标题、`--help` 说明、常见参数错误）换成中文，并通过 `display_type_rich` 隐藏 `<str>` / `<bool>` 类型列；新增命令无需额外处理。
 - 输出统一用 `src/luna/theme.py` 的 `console` / `success` / `info` / `warn` / `error` 及 Catppuccin 紫色系样式名，不要硬编码颜色；帮助文本主题在 `cli.py:_configure_help_theme`。
 - TUI：`src/luna/tui/app.py` 是 Textual App（CSS、BINDINGS、`InstallModal` / `ConfirmScreen` / `InfoScreen` 三个模态框），命令行入口 `commands/tui.py` + `fastpath.py` 的 `_handle_tui`（跳过 Typer 直接进 Textual）；多管理器搜索的共用逻辑在 `search.py`，CLI 与 TUI 都调用它。TUI 里所有会修改系统的操作都要先经过 `ConfirmScreen`，执行时用 `app.suspend()` 让出终端。
 - 数据位置：`paths.py` 管理配置/缓存/状态目录（均支持 `LUNA_*_DIR` 环境变量）；缓存逻辑在 `cache.py`，操作历史在 `history.py`，skills 管理在 `src/luna/skills/` + `commands/skills.py`。
