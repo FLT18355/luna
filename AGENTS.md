@@ -20,6 +20,7 @@ uv build                    # 构建 wheel / sdist（需要 Python 3.14）
 - 适配器约定：能力由 `capabilities` frozenset 声明，基类 `require()` 统一报错；`install`/`uninstall`/`upgrade`/`info` 等方法**只返回 `list[Command]`**，不要自己执行，dry-run / 确认 / 提权（sudo/doas）/ 历史记录由 `runner.py` 与命令层统一处理；只读查询用 `capture()`（带 `LC_ALL=C` 与超时配置）。
 - 命令层：`src/luna/commands/` 每个模块提供 `register(app)`；复用 `commands/_helpers.py` 的 `add_command`（注册隐藏别名）、`resolve_package_groups`（`管理器:包` 前缀 + `-m`）、`auto_confirm`、`warn_ignored_install_flags`。所有修改操作都要支持 `--dry-run` 和 `-y`/`auto_confirm` 确认。
 - 输出统一用 `src/luna/theme.py` 的 `console` / `success` / `info` / `warn` / `error` 及 Catppuccin 紫色系样式名，不要硬编码颜色；帮助文本主题在 `cli.py:_configure_help_theme`。
+- TUI：`src/luna/tui/app.py` 是 Textual App（CSS、BINDINGS、`InstallModal` / `ConfirmScreen` / `InfoScreen` 三个模态框），命令行入口 `commands/tui.py` + `fastpath.py` 的 `_handle_tui`（跳过 Typer 直接进 Textual）；多管理器搜索的共用逻辑在 `search.py`，CLI 与 TUI 都调用它。TUI 里所有会修改系统的操作都要先经过 `ConfirmScreen`，执行时用 `app.suspend()` 让出终端。
 - 数据位置：`paths.py` 管理配置/缓存/状态目录（均支持 `LUNA_*_DIR` 环境变量）；缓存逻辑在 `cache.py`，操作历史在 `history.py`，skills 管理在 `src/luna/skills/` + `commands/skills.py`。
 
 ## 发布与提交

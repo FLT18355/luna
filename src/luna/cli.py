@@ -51,6 +51,7 @@ app = typer.Typer(
         "统一多个包管理器的命令行工具。\n\n"
         "用 [luna.pkg]管理器:包[/] 前缀指定某个管理器，或者用 [luna.pkg]luna use[/] 设置默认管理器。\n"
         "只输入 [luna.pkg]luna[/] 可查看欢迎页；[luna.pkg]luna cache purge[/] 清理所有可用包管理器的缓存。\n"
+        "[luna.pkg]luna tui[/] 可打开交互式控制台；"
         "[luna.pkg]luna daemon start[/] 可启用后台缓存刷新；"
         "[luna.pkg]luna project[/] 管理当前 uv 项目；"
         "[luna.pkg]luna skills add owner/repo[/] 可安装并管理 skills（支持 --project）。"
@@ -107,6 +108,7 @@ _COMMAND_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("luna.commands.history", ("history", "hist")),
     ("luna.commands.use", ("use", "managers", "m")),
     ("luna.commands.doctor", ("doctor",)),
+    ("luna.commands.tui", ("tui", "ui")),
 )
 
 _GROUP_MODULES: dict[str, str] = {

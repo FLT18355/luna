@@ -224,6 +224,42 @@ def _handle_skills_path(args: list[str]) -> bool:
     return True
 
 
+def _handle_tui(args: list[str]) -> bool:
+    """``luna tui`` / ``luna ui`` 直接进入 Textual，跳过 Typer / Rich 的加载。"""
+    if not args or args[0] not in {"tui", "ui"}:
+        return False
+    rest = args[1:]
+    manager: str | None = None
+    index = 0
+    while index < len(rest):
+        arg = rest[index]
+        if arg in {"-m", "--manager"}:
+            if index + 1 >= len(rest):
+                return False
+            manager = rest[index + 1]
+            index += 2
+            continue
+        if arg.startswith("--manager="):
+            manager = arg.split("=", 1)[1]
+            index += 1
+            continue
+        return False
+    from luna.errors import LunaError
+    from luna.term import fail
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        fail("luna tui 需要在交互式终端中运行。")
+        raise SystemExit(1)
+    from luna.tui import run_tui
+
+    try:
+        run_tui(manager=manager)
+    except LunaError as exc:
+        fail(str(exc))
+        raise SystemExit(1) from None
+    return True
+
+
 FastPathHandler = Callable[[list[str]], bool]
 
 # 按顺序尝试的快速路径表；返回 True 表示已经处理完成
@@ -238,6 +274,7 @@ FAST_PATHS: tuple[FastPathHandler, ...] = (
     _handle_daemon_start,
     _handle_daemon_run,
     _handle_skills_path,
+    _handle_tui,
 )
 
 

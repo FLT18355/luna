@@ -1,0 +1,384 @@
+
+* {
+    scrollbar-background: #181825;
+    scrollbar-background-hover: #181825;
+    scrollbar-background-active: #181825;
+    scrollbar-color: #45475a;
+    scrollbar-color-hover: #cba6f7;
+    scrollbar-color-active: #cba6f7;
+    scrollbar-corner-color: #181825;
+}
+
+Screen {
+    background: #11111b;
+    color: #cdd6f4;
+}
+
+#topbar {
+    height: 2;
+    background: #181825;
+    color: #cdd6f4;
+    padding: 0 1;
+    border-bottom: solid #313244;
+}
+
+#layout {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 34;
+    background: #181825;
+    border-right: solid #313244;
+    padding: 0 1;
+}
+
+#side-brand {
+    height: 2;
+    color: #cba6f7;
+    text-style: bold;
+    padding: 0 0 1 0;
+}
+
+.section-label {
+    color: #6c7086;
+    text-style: bold;
+    height: 1;
+    padding: 0 0 0 0;
+    margin-bottom: 0;
+}
+
+#manager-list {
+    height: 1fr;
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+}
+
+#manager-list > .option-list--option {
+    padding: 0 1;
+    height: 1;
+}
+
+#manager-list > .option-list--option-highlighted {
+    background: #313244;
+    color: #cdd6f4;
+}
+
+#manager-list > .option-list--option-hover {
+    background: #1e1e2e;
+}
+
+#side-summary {
+    height: 1;
+    color: #9399b2;
+    padding: 1 0 0 0;
+}
+
+.side-hint {
+    height: 1;
+    color: #6c7086;
+    padding: 0 0 1 0;
+}
+
+#main {
+    width: 1fr;
+    background: #11111b;
+    padding: 0 0 0 0;
+}
+
+TabbedContent {
+    height: 1fr;
+    background: transparent;
+}
+
+Tabs {
+    background: #181825;
+    height: 3;
+    padding: 0 1;
+    border-bottom: solid #313244;
+}
+
+Tab {
+    color: #9399b2;
+    padding: 0 2;
+    background: transparent;
+    border: none;
+}
+
+Tab:hover {
+    color: #cdd6f4;
+    background: #1e1e2e;
+}
+
+Tab.-active {
+    color: #cba6f7;
+    text-style: bold;
+    background: #313244;
+}
+
+TabPane {
+    padding: 1 2 0 2;
+    background: transparent;
+}
+
+.pane {
+    height: 1fr;
+    overflow: hidden;
+}
+
+.pane-header {
+    height: 1;
+    margin-bottom: 1;
+}
+
+.pane-title {
+    color: #cba6f7;
+    text-style: bold;
+    width: 1fr;
+    height: 1;
+}
+
+.pill {
+    width: auto;
+    min-width: 8;
+    color: #94e2d5;
+    background: #1e1e2e;
+    text-style: bold;
+    padding: 0 1;
+    height: 1;
+    content-align: center middle;
+}
+
+.toolbar {
+    height: 3;
+    margin-bottom: 1;
+}
+
+.toolbar Input {
+    width: 1fr;
+    margin-right: 1;
+}
+
+.actionbar {
+    height: 3;
+    margin-top: 1;
+    align: left middle;
+}
+
+.actionbar Button {
+    margin-right: 1;
+}
+
+.detail-line {
+    width: 1fr;
+    color: #9399b2;
+    height: 1;
+    padding: 0 1;
+}
+
+DataTable {
+    height: 1fr;
+    background: #11111b;
+    border: solid #313244;
+}
+
+DataTable > .datatable--header {
+    background: #181825;
+    color: #cba6f7;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: #313244;
+    color: #f5c2e7;
+    text-style: bold;
+}
+
+DataTable > .datatable--hover {
+    background: #1e1e2e;
+}
+
+DataTable > .datatable--odd-row {
+    background: #11111b;
+}
+
+DataTable > .datatable--even-row {
+    background: #181825;
+}
+
+#statusbar {
+    height: 2;
+    background: #181825;
+    color: #6c7086;
+    padding: 0 1;
+    border-top: solid #313244;
+}
+
+Button {
+    height: 3;
+    min-width: 10;
+    padding: 0 1;
+    border: round #45475a;
+    background: #1e1e2e;
+    color: #cdd6f4;
+}
+
+Button:hover {
+    background: #313244;
+    border: round #6c7086;
+}
+
+Button:disabled {
+    background: #181825;
+    color: #585b70;
+    border: round #313244;
+    text-opacity: 1;
+}
+
+Button.btn-primary {
+    border: round #cba6f7;
+    background: #cba6f7;
+    color: #11111b;
+    text-style: bold;
+}
+
+Button.btn-primary:hover {
+    border: round #d9b8ff;
+    background: #d9b8ff;
+}
+
+Button.btn-danger {
+    border: round #f38ba8;
+    background: #f38ba8;
+    color: #11111b;
+    text-style: bold;
+}
+
+Button.btn-danger:hover {
+    border: round #f7a6bc;
+    background: #f7a6bc;
+}
+
+Button.btn-ghost {
+    border: round #45475a;
+    background: #1e1e2e;
+    color: #b4befe;
+}
+
+Button.btn-ghost:hover {
+    border: round #6c7086;
+    background: #313244;
+}
+
+/* 模态框 */
+ModalScreen {
+    background: #11111b 78%;
+    align: center middle;
+}
+
+.modal-card {
+    width: 86;
+    height: auto;
+    max-height: 88%;
+    background: #181825;
+    border: solid #cba6f7;
+    padding: 1 2;
+}
+
+.modal-title {
+    color: #cba6f7;
+    text-style: bold;
+    height: 1;
+    margin-bottom: 1;
+}
+
+.modal-sub {
+    color: #9399b2;
+    height: auto;
+    margin-bottom: 1;
+}
+
+.modal-command {
+    background: #11111b;
+    border: solid #313244;
+    padding: 0 1;
+    height: auto;
+    max-height: 10;
+    min-height: 3;
+    margin: 1 0;
+    overflow-y: auto;
+}
+
+.modal-actions {
+    height: 3;
+    align: right middle;
+}
+
+.modal-actions Button {
+    margin-left: 1;
+}
+
+.modal-actions Button {
+    margin-left: 1;
+}
+
+Input.modal-field {
+    width: 1fr;
+    margin-bottom: 1;
+}
+
+.modal-options {
+    height: 1;
+    margin-bottom: 1;
+}
+
+.modal-options Checkbox {
+    margin-right: 2;
+    border: none;
+    background: transparent;
+    padding: 0;
+    height: 1;
+}
+
+.modal-hint {
+    color: #6c7086;
+    height: 1;
+    margin-bottom: 1;
+}
+
+.info-card {
+    width: 92%;
+    max-height: 90%;
+}
+
+.info-body {
+    height: 1fr;
+    max-height: 100%;
+    min-height: 6;
+}
+
+/* 概览 */
+#overview-header {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#overview-scroll {
+    height: 1fr;
+}
+
+#overview-body {
+    height: auto;
+    padding: 0 0 1 0;
+}
+
+.overview-grid {
+    width: 100%;
+}
+
+/* 历史 */
+#history-count {
+    color: #94e2d5;
+}

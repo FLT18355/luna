@@ -24,6 +24,7 @@ QUICK_COMMANDS: tuple[tuple[str, str], ...] = (
     ("luna i <包>", "使用默认管理器安装"),
     ("luna s <关键词>", "搜索软件包"),
     ("luna up", "升级已安装的包"),
+    ("luna tui", "打开交互式包管理器控制台"),
     ("luna project", "管理当前 uv 项目"),
     ("luna skills add <来源>", "安装 skills（-p 管理项目级）"),
 )

@@ -10,6 +10,7 @@
 - [安装](#安装)
 - [快速开始](#快速开始)
 - [命令一览](#命令一览)
+- [交互式控制台（TUI）](#交互式控制台tui)
 - [当前目录项目管理（uv）](#当前目录项目管理uv)
 - [Skills 管理](#skills-管理)
 - [支持的管理器](#支持的管理器)
@@ -41,6 +42,7 @@
 - 所有会修改系统的命令都支持 `--dry-run` 预览将要执行的命令
 - 在交互式终端中执行修改操作前会先确认（`-y` 或配置 `auto_confirm` 可跳过；非交互环境自动跳过）
 - 需要 root 的系统包管理器自动使用 `sudo` / `doas`（已经是 root 时不加）；只读的 `info` 不会提权
+- `luna tui` 打开基于 Textual 的交互式控制台：左侧列出所有包管理器，右侧用标签页查看已安装包、可升级包、搜索结果、管理器概览和操作历史，常用操作（安装 / 卸载 / 升级 / 查看信息）都在界面里完成
 - 只输入 `luna` 时展示左对齐的紧凑欢迎页，合并状态行并只保留常用命令，包含最近操作、全局 / 项目 skills 数量和当前 uv 项目摘要；艺术字由 figlet 生成并保存在 `src/luna/assets/banner.txt`
 - 管理器版本、可用性和更新检查结果会缓存，`luna managers` 并行探测版本；无参数、`--version`、`config get/path` 等高频路径不加载 Typer / Rich
 - 可选的后台守护进程 `luna daemon` 定期刷新缓存
@@ -112,6 +114,9 @@ luna outdated
 # 查看操作历史
 luna history
 
+# 打开交互式控制台（Textual TUI）
+luna tui
+
 # 管理全局 skills：搜索、安装、查看、更新和移除
 luna skills search git
 luna skills add owner/repo --skill my-skill
@@ -148,6 +153,7 @@ luna skills update -p --check
 | `luna info <包...>` | `show` | 查看包信息（直接展示底层管理器的原始输出） |
 | `luna outdated` | `old` | 检查可升级的包，`--all` 检查所有可用的支持更新的管理器，`--cached` 使用缓存结果，`-i/--ignore` 本次忽略指定包 |
 | `luna history` | `hist` | 查看实际执行过的底层命令；支持 `--limit`、`--search`、`--json`、`--clear` |
+| `luna tui` | `ui` | 打开交互式控制台（Textual），支持 `-m/--manager` 指定初始管理器 |
 | `luna version` | — | 显示 luna 版本（等价于 `luna --version`） |
 | `luna daemon` | — | 查看后台守护进程状态；子命令 `start` / `stop` / `status` / `refresh` / `log` |
 | `luna cache` | — | 显示缓存概况与分类占用（搜索 / 探测 / 版本 / 更新检查），支持 `--json` |
@@ -241,6 +247,30 @@ luna skills update -p --check
 - `luna history -s pacman` 按关键词过滤命令
 - `luna history --json` 每行输出一条 JSON，方便脚本处理
 - `luna history --clear` 清空历史；记录关闭时也会给出提示
+
+## 交互式控制台（TUI）
+
+`luna tui`（别名 `luna ui`）打开一个基于 [Textual](https://textual.textualize.io/) 的全屏界面，配色沿用 Catppuccin Mocha 紫色系。左侧固定列出所有内置管理器，带默认可视化标记和可升级包数量，右侧分标签页展示内容。
+
+| 标签页 | 内容 |
+| --- | --- |
+| 已安装 | 当前管理器已安装的包，支持按包名 / 版本 / 备注实时过滤 |
+| 可升级 | 当前管理器的可升级包，可单个或全部升级 |
+| 搜索 | 在当前管理器或全部管理器中搜索，可直接安装搜索结果 |
+| 概览 | 管理器路径、版本、状态、支持的操作、缓存清理命令，以及设为默认 / 刷新索引 / 清理缓存 / 升级全部 |
+| 历史 | `luna history` 记录过的底层命令 |
+
+常用操作：
+
+- `Enter` 在左侧切换管理器，右侧数据随之刷新
+- `i` 安装（弹出输入框，实时预览将要执行的命令，可勾选全局 / 开发依赖 / 信任脚本）
+- `v` 查看选中包的原始信息，`x` 卸载，`u` 升级
+- `o` 检查当前管理器的可升级包，`r` 刷新当前标签页，`s` 跳到搜索并聚焦输入框
+- `1`~`5` 切换标签页，`q` 或 `Ctrl+Q` 退出
+
+所有会修改系统的操作都会先弹出确认框，里面显示将要执行的完整命令（需要 root 时自动带 `sudo` / `doas`）；确认后界面会暂时让出终端执行命令，命令结束后自动刷新列表。搜索与可升级结果复用 `luna` 的缓存，不必重复等待。
+
+如果运行环境不是交互式终端（例如管道或 CI），`luna tui` 会直接报错退出，不会启动界面。
 
 ## 当前目录项目管理（uv）
 
@@ -512,9 +542,13 @@ uv sync
 uv run luna --help
 # 或者直接运行模块
 uv run python -m luna --help
+# 打开交互式控制台
+uv run luna tui
 # 构建 wheel / sdist
 uv build
 ```
+
+TUI 代码位于 `src/luna/tui/`（`app.py` 里是 App、样式和几个模态框），搜索的共用逻辑在 `src/luna/search.py`，命令行入口是 `src/luna/commands/tui.py`。界面配色、快捷键和布局都集中在 `app.py` 顶部的 `CSS` 与 `BINDINGS` 中。
 
 ## 发布
 

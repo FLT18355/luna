@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import shlex
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
 from typing import Annotated
 
 import typer
@@ -12,38 +10,13 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from luna.cache import read_search_cache, write_search_cache
 from luna.commands._helpers import add_command, ready_manager
-from luna.config import Config, load_config
+from luna.config import load_config
 from luna.errors import LunaError
 from luna.models import SearchResult
-from luna.probe import available_classes
 from luna.registry import all_managers, resolve_default, resolve_manager
+from luna.search import search_all, search_manager
 from luna.theme import console, info, warn
-
-
-@dataclass
-class SearchOutcome:
-    """单个管理器的搜索（或缓存）结果。"""
-
-    manager: str
-    results: list[SearchResult] = field(default_factory=list)
-    cached: bool = False
-    error: str | None = None
-
-
-def _search_manager(name: str, query_text: str, *, refresh: bool, ttl: int) -> SearchOutcome:
-    """搜索单个管理器，优先读取未过期的缓存，实时搜索后写回缓存。"""
-    mgr = ready_manager(name)
-    if not refresh:
-        cached_results = read_search_cache(mgr.name, query_text, ttl)
-        if cached_results is not None:
-            return SearchOutcome(mgr.name, cached_results, cached=True)
-
-    results = mgr.search(query_text)
-    if ttl > 0:
-        write_search_cache(mgr.name, query_text, results)
-    return SearchOutcome(mgr.name, results, cached=False)
 
 
 def render_search_results(
@@ -123,31 +96,6 @@ def render_search_results(
         info(f"[luna.desc]{'；'.join(notes)}[/]")
 
 
-def _search_all(
-    query_text: str,
-    *,
-    refresh: bool,
-    config: Config,
-) -> list[SearchOutcome]:
-    """并发搜索所有当前可用且支持搜索的管理器。"""
-    targets = [cls for cls in available_classes() if cls.supports("search")]
-    if not targets:
-        raise LunaError("没有可用的、支持搜索的包管理器。")
-
-    ttl = config.search_cache_ttl
-
-    def task(cls: type) -> SearchOutcome:
-        try:
-            return _search_manager(cls.name, query_text, refresh=refresh, ttl=ttl)
-        except Exception as exc:  # noqa: BLE001 - 单个管理器失败不应影响其余结果
-            reason = str(exc) or type(exc).__name__
-            return SearchOutcome(cls.name, error=reason)
-
-    workers = min(8, len(targets))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(task, targets))
-
-
 def register(app: typer.Typer) -> None:
     @add_command(app, "search", ("s", "find"))
     def search_cmd(
@@ -189,7 +137,9 @@ def register(app: typer.Typer) -> None:
             raise LunaError("--limit 不能是负数。")
 
         if all_managers_flag:
-            outcomes = _search_all(query_text, refresh=refresh, config=config)
+            outcomes = search_all(query_text, refresh=refresh, config=config)
+            if not outcomes:
+                raise LunaError("没有可用的、支持搜索的包管理器。")
             failures = [outcome for outcome in outcomes if outcome.error]
             for outcome in failures:
                 warn(f"{outcome.manager} 搜索失败，已跳过：{outcome.error}")
@@ -227,7 +177,7 @@ def register(app: typer.Typer) -> None:
             supported = [m.name for m in all_managers() if m.supports("search")]
             raise LunaError(f"{mgr.name} 不支持搜索（支持搜索的管理器：{', '.join(supported)}）")
 
-        outcome = _search_manager(
+        outcome = search_manager(
             name,
             query_text,
             refresh=refresh,
