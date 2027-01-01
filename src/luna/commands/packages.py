@@ -99,4 +99,4 @@ def register(app: typer.Typer) -> None:
             commands = mgr.info(pkgs)
             if extra:
                 warn(f"{mgr.name} 的 info 命令忽略额外选项：{' '.join(extra)}")
-            execute(commands, dry_run=dry_run)
+            execute(commands, dry_run=dry_run, report=False, record=False)

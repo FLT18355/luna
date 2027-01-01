@@ -129,11 +129,15 @@ def execute(
     dry_run: bool = False,
     ask: bool = False,
     continue_on_error: bool = False,
+    report: bool = True,
+    record: bool = True,
 ) -> None:
     """依次执行命令；dry_run 只打印，ask 在交互终端里先确认。
 
     continue_on_error 为 True 时，单条命令失败会提示并继续执行其余命令，
     最后再抛出汇总错误；默认仍然是遇到失败立即停止。
+    report 为 False 时不打印最后的「已执行 N 条命令」，record 为 False 时不写入
+    操作历史，两者都用于 info 这类只读查询。
     """
     if not commands:
         return
@@ -176,16 +180,18 @@ def execute(
 
             error(f"已跳过：{exc}")
             continue
-        from luna.history import record_command
+        if record:
+            from luna.history import record_command
 
-        record_command(argv)
+            record_command(argv)
 
     if failures:
         raise LunaError(f"有 {len(failures)} 条命令执行失败，其余命令已继续执行。")
 
-    from luna.theme import success
+    if report:
+        from luna.theme import success
 
-    success(f"已执行 {len(commands)} 条命令。")
+        success(f"已执行 {len(commands)} 条命令。")
 
 
 def _kill_process_group(proc: subprocess.Popen[str]) -> None:

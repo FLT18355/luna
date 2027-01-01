@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from difflib import get_close_matches
 from typing import Any, TypeVar
 
 import typer
 
+from luna.catalog import MANAGER_NAME_TO_MODULE
 from luna.errors import LunaError
 from luna.managers.base import PackageManager
 from luna.models import InstallOptions
@@ -78,6 +80,14 @@ def resolve_package_groups(
     groups: dict[str, list[str]] = {}
     for spec in packages:
         prefix, package = split_spec(spec)
+        if prefix is None and ":" in spec:
+            guess = get_close_matches(spec.split(":", 1)[0], MANAGER_NAME_TO_MODULE, n=1)
+            if guess:
+                warn(
+                    f"没有叫 {spec.split(':', 1)[0]} 的包管理器，"
+                    f"你是想用 {guess[0]}:{spec.split(':', 1)[1]} 吗？"
+                    f"现在把 {spec} 当成普通包名处理。"
+                )
         if forced and prefix and prefix != forced:
             raise LunaError(f"包 {spec} 指定了 {prefix}，与 --manager {forced} 冲突。")
         if forced:

@@ -40,8 +40,9 @@
 - 统一管理所有包管理器及 luna 自身的缓存：`luna cache list` 过滤和查看过期状态，`luna cache clear` 按分类清理，`luna cache prune` 清理过期 / 损坏 / 临时缓存，`luna cache purge` 调用各包管理器的缓存清理命令
 - 记录实际执行过的底层命令历史，支持关键词过滤和 JSON 输出
 - 所有会修改系统的命令都支持 `--dry-run` 预览将要执行的命令
-- 在交互式终端中执行修改操作前会先确认（`-y` 或配置 `auto_confirm` 可跳过；非交互环境自动跳过）
+- 在交互式终端中执行修改操作前会先确认，直接回车即执行（`-y` 或配置 `auto_confirm` 可跳过；非交互环境自动跳过）
 - 需要 root 的系统包管理器自动使用 `sudo` / `doas`（已经是 root 时不加）；只读的 `info` 不会提权
+- 帮助信息、参数错误提示和补全选项说明都是中文；带 `管理器:` 前缀但拼错时会提示可能想用的管理器
 - `luna tui` 打开基于 Textual 的交互式控制台：左侧列出所有包管理器，右侧用标签页查看已安装包、可升级包、搜索结果、管理器概览和操作历史，常用操作（安装 / 卸载 / 升级 / 查看信息）都在界面里完成
 - 只输入 `luna` 时展示左对齐的紧凑欢迎页，合并状态行并只保留常用命令，包含最近操作、全局 / 项目 skills 数量和当前 uv 项目摘要；艺术字由 figlet 生成并保存在 `src/luna/assets/banner.txt`
 - 管理器版本、可用性和更新检查结果会缓存，`luna managers` 并行探测版本；无参数、`--version`、`config get/path` 等高频路径不加载 Typer / Rich
@@ -241,7 +242,7 @@ luna skills update -p --check
 
 ### history 的行为
 
-实际执行成功且真正调用底层管理器的命令会记录到状态目录的 `history.jsonl`（默认 `~/.local/state/luna/history.jsonl`）。`--dry-run`、`search` / `list` / `outdated` 等只读解析操作不会写入历史。可以通过 `luna config set history_enabled false` 关闭记录。
+实际执行成功且真正调用底层管理器的命令会记录到状态目录的 `history.jsonl`（默认 `~/.local/state/luna/history.jsonl`）。`--dry-run`、`search` / `list` / `outdated` / `info` 等只读操作不会写入历史。可以通过 `luna config set history_enabled false` 关闭记录。
 
 - `luna history -n 5` 查看最近 5 条；`-n 0` 查看全部
 - `luna history -s pacman` 按关键词过滤命令
