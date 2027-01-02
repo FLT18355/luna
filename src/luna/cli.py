@@ -199,6 +199,7 @@ _COMMAND_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("luna.commands.search", ("search", "s", "find")),
     ("luna.commands.maintenance", ("update", "refresh", "upgrade", "up")),
     ("luna.commands.packages", ("list", "ls", "info", "show", "which", "where", "stats", "stat")),
+    ("luna.commands.snapshot", ("snapshot", "snap", "restore", "apply")),
     ("luna.commands.outdated", ("outdated", "old")),
     ("luna.commands.history", ("history", "hist")),
     ("luna.commands.use", ("use", "managers", "m")),

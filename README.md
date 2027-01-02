@@ -11,6 +11,7 @@
 - [快速开始](#快速开始)
 - [命令一览](#命令一览)
 - [交互式控制台（TUI）](#交互式控制台tui)
+- [快照与迁移](#快照与迁移)
 - [当前目录项目管理（uv）](#当前目录项目管理uv)
 - [Skills 管理](#skills-管理)
 - [支持的管理器](#支持的管理器)
@@ -25,6 +26,7 @@
 ## 特性
 
 - 用一个命令完成 `install` / `uninstall` / `search` / `update` / `upgrade` / `list` / `info` / `outdated` / `which` / `stats` 等操作
+- 用 `luna snapshot` 在当前目录生成 TOML 包快照，迁移到另一台机器后用 `luna restore` 按快照恢复安装
 - 更新检查支持 pacman / AUR 助手 / apt / brew / npm / bun / uv / mise，并可通过配置调整检查超时
 - 搜索支持 `--all` 并发搜索所有可用且支持搜索的包管理器，统一表格展示管理器列并复用各自的搜索缓存
 - 用 `管理器:包` 前缀临时指定包管理器，例如 `luna i bun:@scope/pkg@1.0.0 -g --trust`
@@ -119,6 +121,11 @@ luna which rg
 # 查看各管理器的已安装包数量和缓存中的可升级数量
 luna stats
 
+# 生成当前目录的包快照（luna-snapshot.toml），方便迁移
+luna snapshot
+# 在另一台机器上按快照恢复安装
+luna restore luna-snapshot.toml
+
 # 查看操作历史
 luna history
 
@@ -161,6 +168,8 @@ luna skills update -p --check
 | `luna info <包...>` | `show` | 查看包信息（直接展示底层管理器的原始输出） |
 | `luna which <包或命令>` | `where` | 在可用管理器中查找已安装的包和命令路径；支持 `-m/--manager`、`--exact`、`--json` |
 | `luna stats` | `stat` | 统计各管理器的已安装包数量、去重包名数和缓存中的可升级数量；支持 `-m/--manager`、`--json` |
+| `luna snapshot [输出]` | `snap` | 在当前目录生成 `luna-snapshot.toml`（或指定路径），统计 `luna use` 纳入的管理器的已安装包；支持 `-m/--manager`、`-o/--output`（`-` 输出到标准输出） |
+| `luna restore [快照]` | `apply` | 从快照文件按管理器安装包，默认跳过已安装的包；支持 `--force`、`--trust`、`--dry-run`、`-y` |
 | `luna outdated` | `old` | 检查可升级的包，`--all` 检查所有可用的支持更新的管理器，`--cached` 使用缓存结果，`-i/--ignore` 本次忽略指定包 |
 | `luna history` | `hist` | 查看实际执行过的底层命令；支持 `--limit`、`--search`、`--json`、`--clear` |
 | `luna tui` | `ui` | 打开交互式控制台（Textual），支持 `-m/--manager` 指定初始管理器 |
@@ -284,6 +293,30 @@ luna skills update -p --check
 所有会修改系统的操作都会先弹出确认框，里面显示将要执行的完整命令（需要 root 时自动带 `sudo` / `doas`）；确认框里按 `Enter` / `y` 确认或按 `Esc` / `n` 取消（危险操作默认聚焦取消）。确认后界面会暂时让出终端执行命令，命令结束后自动刷新列表。搜索与可升级结果复用 `luna` 的缓存，不必重复等待。
 
 如果运行环境不是交互式终端（例如管道或 CI），`luna tui` 会直接报错退出，不会启动界面。
+
+## 快照与迁移
+
+`luna snapshot` 会把通过 `luna use` 纳入 luna 的所有包管理器（以及配置里的默认管理器；都未设置时退回自动探测的默认管理器）的已安装包导出到当前目录的 `luna-snapshot.toml`，也可以指定路径或使用 `-o -` 输出到标准输出。版本号会写进快照作为记录，恢复时按包名安装。
+
+```toml
+schema = 1
+created_at = "2027-01-02T14:40:27+08:00"
+luna_version = "0.1.5"
+default = "pacman"
+managers = ["pacman", "uv"]
+
+[packages.pacman]
+ripgrep = "14.1.0-1"
+
+[packages.uv]
+ruff = "0.17.8"
+```
+
+把快照文件复制到另一台机器后，在快照目录运行 `luna restore`（或指定文件路径）即可恢复：
+
+- 按快照里的管理器分组生成各自的安装命令，全局包管理器（bun / npm / pnpm / yarn / mise / uv）会使用对应的全局安装参数。
+- 默认跳过目标机器上已经安装的包，可用 `--force` 强制重新安装；目标机器缺少某个管理器时会提示并跳过它对应的包。
+- 支持 `--dry-run` 预览命令和 `-y` 自动确认；其余交互确认、提权和历史记录行为与 `luna install` 一致。
 
 ## 当前目录项目管理（uv）
 
