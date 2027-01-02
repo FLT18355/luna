@@ -1,4 +1,3 @@
-
 * {
     scrollbar-background: #181825;
     scrollbar-background-hover: #181825;
@@ -14,6 +13,8 @@ Screen {
     color: #cdd6f4;
 }
 
+/* ---- 顶栏 ---- */
+
 #topbar {
     height: 2;
     background: #181825;
@@ -22,12 +23,14 @@ Screen {
     border-bottom: solid #313244;
 }
 
+/* ---- 布局 ---- */
+
 #layout {
     height: 1fr;
 }
 
 #sidebar {
-    width: 34;
+    width: 36;
     background: #181825;
     border-right: solid #313244;
     padding: 0 1;
@@ -37,14 +40,15 @@ Screen {
     height: 2;
     color: #cba6f7;
     text-style: bold;
-    padding: 0 0 1 0;
+    padding: 0;
+    content-align: left middle;
 }
 
 .section-label {
     color: #6c7086;
     text-style: bold;
     height: 1;
-    padding: 0 0 0 0;
+    padding: 0;
     margin-bottom: 0;
 }
 
@@ -63,7 +67,7 @@ Screen {
 
 #manager-list > .option-list--option-highlighted {
     background: #313244;
-    color: #cdd6f4;
+    color: #f5c2e7;
 }
 
 #manager-list > .option-list--option-hover {
@@ -73,20 +77,22 @@ Screen {
 #side-summary {
     height: 1;
     color: #9399b2;
-    padding: 1 0 0 0;
+    padding: 0;
 }
 
 .side-hint {
-    height: 1;
-    color: #6c7086;
-    padding: 0 0 1 0;
+    height: 2;
+    color: #585b70;
+    padding: 0;
 }
 
 #main {
     width: 1fr;
     background: #11111b;
-    padding: 0 0 0 0;
+    padding: 0;
 }
+
+/* ---- 标签页 ---- */
 
 TabbedContent {
     height: 1fr;
@@ -142,14 +148,23 @@ TabPane {
 
 .pill {
     width: auto;
-    min-width: 8;
-    color: #94e2d5;
-    background: #1e1e2e;
+    min-width: 7;
+    color: #f9e2af;
+    background: #313244;
     text-style: bold;
     padding: 0 1;
     height: 1;
     content-align: center middle;
 }
+
+#installed-count,
+#outdated-count,
+#search-count,
+#history-count {
+    color: #f9e2af;
+}
+
+/* ---- 工具栏 / 操作栏 ---- */
 
 .toolbar {
     height: 3;
@@ -159,6 +174,14 @@ TabPane {
 .toolbar Input {
     width: 1fr;
     margin-right: 1;
+}
+
+.toolbar Button {
+    margin-right: 1;
+}
+
+.toolbar Input:last-child {
+    margin-right: 0;
 }
 
 .actionbar {
@@ -176,12 +199,21 @@ TabPane {
     color: #9399b2;
     height: 1;
     padding: 0 1;
+    content-align: left middle;
 }
 
-DataTable {
+/* ---- 表格 ---- */
+
+.table-wrap {
+    height: 1fr;
+    layers: table empty;
+}
+
+.table-wrap DataTable {
+    layer: table;
     height: 1fr;
     background: #11111b;
-    border: solid #313244;
+    border: round #313244;
 }
 
 DataTable > .datatable--header {
@@ -208,6 +240,24 @@ DataTable > .datatable--even-row {
     background: #181825;
 }
 
+.empty-state {
+    layer: empty;
+    height: 1fr;
+    width: 1fr;
+    display: none;
+    background: #11111b;
+    border: round #313244;
+    color: #6c7086;
+    padding: 1 2;
+    content-align: center middle;
+}
+
+.empty-state.visible {
+    display: block;
+}
+
+/* ---- 状态栏 / 底部提示 ---- */
+
 #statusbar {
     height: 2;
     background: #181825;
@@ -215,6 +265,24 @@ DataTable > .datatable--even-row {
     padding: 0 1;
     border-top: solid #313244;
 }
+
+Footer {
+    height: 1;
+    background: #181825;
+    color: #6c7086;
+}
+
+FooterKey > .footer-key--key {
+    color: #cba6f7;
+    background: #313244;
+    text-style: bold;
+}
+
+FooterKey > .footer-key--description {
+    color: #9399b2;
+}
+
+/* ---- 按钮 ---- */
 
 Button {
     height: 3;
@@ -228,6 +296,10 @@ Button {
 Button:hover {
     background: #313244;
     border: round #6c7086;
+}
+
+Button:focus {
+    border: round #f5c2e7;
 }
 
 Button:disabled {
@@ -249,6 +321,16 @@ Button.btn-primary:hover {
     background: #d9b8ff;
 }
 
+Button.btn-primary:focus {
+    border: round #f5c2e7;
+}
+
+Button.btn-primary:disabled {
+    border: round #313244;
+    background: #181825;
+    color: #585b70;
+}
+
 Button.btn-danger {
     border: round #f38ba8;
     background: #f38ba8;
@@ -259,6 +341,16 @@ Button.btn-danger {
 Button.btn-danger:hover {
     border: round #f7a6bc;
     background: #f7a6bc;
+}
+
+Button.btn-danger:focus {
+    border: round #f9e2af;
+}
+
+Button.btn-danger:disabled {
+    border: round #313244;
+    background: #181825;
+    color: #585b70;
 }
 
 Button.btn-ghost {
@@ -272,7 +364,36 @@ Button.btn-ghost:hover {
     background: #313244;
 }
 
-/* 模态框 */
+Button.btn-ghost:disabled {
+    border: round #313244;
+    background: #181825;
+    color: #585b70;
+}
+
+/* ---- 输入框 ---- */
+
+Input {
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border: tall #45475a;
+}
+
+Input:focus {
+    border: tall #cba6f7;
+    background: #1e1e2e;
+}
+
+Input > .input--placeholder {
+    color: #585b70;
+}
+
+Input > .input--cursor {
+    background: #cba6f7;
+    color: #11111b;
+}
+
+/* ---- 模态框 ---- */
+
 ModalScreen {
     background: #11111b 78%;
     align: center middle;
@@ -283,7 +404,7 @@ ModalScreen {
     height: auto;
     max-height: 88%;
     background: #181825;
-    border: solid #cba6f7;
+    border: round #cba6f7;
     padding: 1 2;
 }
 
@@ -294,6 +415,10 @@ ModalScreen {
     margin-bottom: 1;
 }
 
+.modal-title.danger {
+    color: #f38ba8;
+}
+
 .modal-sub {
     color: #9399b2;
     height: auto;
@@ -302,7 +427,7 @@ ModalScreen {
 
 .modal-command {
     background: #11111b;
-    border: solid #313244;
+    border: round #313244;
     padding: 0 1;
     height: auto;
     max-height: 10;
@@ -313,15 +438,18 @@ ModalScreen {
 
 .modal-actions {
     height: 3;
-    align: right middle;
+    align: left middle;
 }
 
 .modal-actions Button {
     margin-left: 1;
 }
 
-.modal-actions Button {
-    margin-left: 1;
+.modal-keyhint {
+    width: 1fr;
+    height: 1;
+    color: #6c7086;
+    content-align: left middle;
 }
 
 Input.modal-field {
@@ -359,7 +487,18 @@ Input.modal-field {
     min-height: 6;
 }
 
-/* 概览 */
+.help-card {
+    width: 90;
+    max-height: 88%;
+}
+
+.help-body {
+    max-height: 32;
+    min-height: 8;
+}
+
+/* ---- 概览 ---- */
+
 #overview-header {
     height: 1;
     margin-bottom: 1;
@@ -376,9 +515,4 @@ Input.modal-field {
 
 .overview-grid {
     width: 100%;
-}
-
-/* 历史 */
-#history-count {
-    color: #94e2d5;
 }
