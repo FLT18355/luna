@@ -32,7 +32,14 @@ from luna.cache import (
     prune_cache,
 )
 from luna.catalog import MANAGER_NAME_TO_MODULE
-from luna.commands._helpers import add_command, auto_confirm, complete_manager, ready_manager
+from luna.commands._helpers import (
+    add_command,
+    auto_confirm,
+    complete_cache_path_section,
+    complete_cache_section,
+    complete_manager,
+    ready_manager,
+)
 from luna.config import load_config
 from luna.daemon import DaemonStatus
 from luna.daemon import status as daemon_status
@@ -426,7 +433,8 @@ def cache_clear_cmd(
     sections: Annotated[
         list[str] | None,
         typer.Argument(
-            help="要清理的缓存类型：search / probe / versions / outdated / all；不填则全部清理"
+            help="要清理的缓存类型：search / probe / versions / outdated / all；不填则全部清理",
+            autocompletion=complete_cache_section,
         ),
     ] = None,
     dry_run: Annotated[
@@ -544,7 +552,8 @@ def cache_path_cmd(
     section: Annotated[
         str | None,
         typer.Argument(
-            help="缓存类型：search / probe / versions / outdated；不填输出缓存根目录"
+            help="缓存类型：search / probe / versions / outdated；不填输出缓存根目录",
+            autocompletion=complete_cache_path_section,
         ),
     ] = None,
 ) -> None:
@@ -560,7 +569,10 @@ def cache_path_cmd(
 def cache_purge_cmd(
     managers: Annotated[
         list[str] | None,
-        typer.Argument(help="要清理缓存的包管理器；不填则清理所有可用且支持清理缓存的管理器"),
+        typer.Argument(
+            help="要清理缓存的包管理器；不填则清理所有可用且支持清理缓存的管理器",
+            autocompletion=complete_manager,
+        ),
     ] = None,
     all_flag: Annotated[
         bool,

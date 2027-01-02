@@ -12,7 +12,15 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from luna.commands._helpers import add_command, auto_confirm
+from luna.commands._helpers import (
+    add_command,
+    auto_confirm,
+    complete_project_bump,
+    complete_project_dependency,
+    complete_project_extra,
+    complete_project_group,
+    complete_vcs,
+)
 from luna.errors import LunaError
 from luna.runner import Command, capture, execute
 from luna.theme import console, info, success, warn
@@ -293,7 +301,8 @@ def project_init_cmd(
         bool, typer.Option("--no-pin-python", help="不创建 .python-version")
     ] = False,
     vcs: Annotated[
-        str | None, typer.Option("--vcs", help="版本控制：git 或 none")
+        str | None,
+        typer.Option("--vcs", help="版本控制：git 或 none", autocompletion=complete_vcs),
     ] = None,
     yes: Annotated[
         bool, typer.Option("-y", "--yes", help="自动确认，不进行交互询问")
@@ -365,10 +374,12 @@ def project_add_cmd(
         bool, typer.Option("-D", "--dev", help="添加到 dev 依赖组")
     ] = False,
     group: Annotated[
-        str | None, typer.Option("--group", help="添加到指定依赖组")
+        str | None,
+        typer.Option("--group", help="添加到指定依赖组", autocompletion=complete_project_group),
     ] = None,
     optional: Annotated[
-        str | None, typer.Option("--optional", help="添加到指定 extra")
+        str | None,
+        typer.Option("--optional", help="添加到指定 extra", autocompletion=complete_project_extra),
     ] = None,
     editable: Annotated[
         bool, typer.Option("-e", "--editable", help="作为可编辑依赖添加（本地路径）")
@@ -429,16 +440,21 @@ def project_add_cmd(
 def project_remove_cmd(
     packages: Annotated[
         list[str] | None,
-        typer.Argument(help="要移除的依赖名称，可多个"),
+        typer.Argument(
+            help="要移除的依赖名称，可多个",
+            autocompletion=complete_project_dependency,
+        ),
     ] = None,
     dev: Annotated[
         bool, typer.Option("-D", "--dev", help="从 dev 依赖组移除")
     ] = False,
     group: Annotated[
-        str | None, typer.Option("--group", help="从指定依赖组移除")
+        str | None,
+        typer.Option("--group", help="从指定依赖组移除", autocompletion=complete_project_group),
     ] = None,
     optional: Annotated[
-        str | None, typer.Option("--optional", help="从指定 extra 移除")
+        str | None,
+        typer.Option("--optional", help="从指定 extra 移除", autocompletion=complete_project_extra),
     ] = None,
     no_sync: Annotated[
         bool, typer.Option("--no-sync", help="只更新依赖和锁文件，不同步环境")
@@ -485,7 +501,7 @@ def project_remove_cmd(
 def project_sync_cmd(
     extras: Annotated[
         list[str] | None,
-        typer.Option("--extra", help="包含指定 extra，可重复"),
+        typer.Option("--extra", help="包含指定 extra，可重复", autocompletion=complete_project_extra),
     ] = None,
     all_extras: Annotated[
         bool, typer.Option("--all-extras", help="包含所有 extra")
@@ -498,11 +514,15 @@ def project_sync_cmd(
     ] = False,
     groups: Annotated[
         list[str] | None,
-        typer.Option("--group", help="包含指定依赖组，可重复"),
+        typer.Option("--group", help="包含指定依赖组，可重复", autocompletion=complete_project_group),
     ] = None,
     only_groups: Annotated[
         list[str] | None,
-        typer.Option("--only-group", help="只同步指定依赖组，可重复"),
+        typer.Option(
+            "--only-group",
+            help="只同步指定依赖组，可重复",
+            autocompletion=complete_project_group,
+        ),
     ] = None,
     all_groups: Annotated[
         bool, typer.Option("--all-groups", help="包含所有依赖组")
@@ -582,7 +602,12 @@ def project_lock_cmd(
     ] = False,
     upgrade_packages: Annotated[
         list[str] | None,
-        typer.Option("-P", "--upgrade-package", help="只升级指定包，可重复"),
+        typer.Option(
+            "-P",
+            "--upgrade-package",
+            help="只升级指定包，可重复",
+            autocompletion=complete_project_dependency,
+        ),
     ] = None,
     check: Annotated[
         bool, typer.Option("--check", help="只检查 uv.lock 是否最新，不写入")
@@ -698,7 +723,7 @@ def project_tree_cmd(
     ] = False,
     package: Annotated[
         str | None,
-        typer.Option("--package", help="只显示指定包"),
+        typer.Option("--package", help="只显示指定包", autocompletion=complete_project_dependency),
     ] = None,
 ) -> None:
     """显示当前 uv 项目的依赖树（封装 uv tree，喵~）。
@@ -737,6 +762,7 @@ def project_version_cmd(
         typer.Option(
             "--bump",
             help="按语义版本升级：major / minor / patch / stable / alpha / beta / rc / post / dev",
+            autocompletion=complete_project_bump,
         ),
     ] = None,
     short: Annotated[
@@ -786,7 +812,10 @@ def project_version_cmd(
 def project_upgrade_cmd(
     packages: Annotated[
         list[str] | None,
-        typer.Argument(help="只升级指定依赖；不填则升级全部依赖"),
+        typer.Argument(
+            help="只升级指定依赖；不填则升级全部依赖",
+            autocompletion=complete_project_dependency,
+        ),
     ] = None,
     yes: Annotated[
         bool, typer.Option("-y", "--yes", help="自动确认，不进行交互询问")

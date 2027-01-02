@@ -21,6 +21,14 @@ from luna.config import (
     parse_bool,
     save_config,
 )
+from luna.commands._helpers import (
+    complete_config_key,
+    complete_config_list_key,
+    complete_config_set_key,
+    complete_config_value,
+    complete_ignore_rule,
+    complete_outdated_package,
+)
 from luna.errors import LunaError
 from luna.ignore import parse_ignore_rules
 from luna.registry import resolve_default, resolve_manager
@@ -114,7 +122,13 @@ def config_root(ctx: typer.Context) -> None:
 
 @config_app.command("get")
 def config_get_cmd(
-    key: Annotated[str, typer.Argument(help="配置项名称：" + " / ".join(CONFIG_KEYS))],
+    key: Annotated[
+        str,
+        typer.Argument(
+            help="配置项名称：" + " / ".join(CONFIG_KEYS),
+            autocompletion=complete_config_key,
+        ),
+    ],
 ) -> None:
     """读取配置项（纯文本输出，方便脚本使用）。"""
     config = load_config()
@@ -123,8 +137,14 @@ def config_get_cmd(
 
 @config_app.command("set")
 def config_set_cmd(
-    key: Annotated[str, typer.Argument(help="配置项名称：" + " / ".join(SETTABLE_KEYS))],
-    value: Annotated[str, typer.Argument(help="配置值")],
+    key: Annotated[
+        str,
+        typer.Argument(
+            help="配置项名称：" + " / ".join(SETTABLE_KEYS),
+            autocompletion=complete_config_set_key,
+        ),
+    ],
+    value: Annotated[str, typer.Argument(help="配置值", autocompletion=complete_config_value)],
 ) -> None:
     """修改配置项。
 
@@ -225,8 +245,17 @@ def _update_ignore_list(values: list[str], *, add: bool) -> None:
 
 @config_app.command("add")
 def config_add_cmd(
-    key: Annotated[str, typer.Argument(help="列表型配置项（目前支持 outdated_ignore）")],
-    values: Annotated[list[str], typer.Argument(help="要添加的值，可提供多个或用逗号分隔")],
+    key: Annotated[
+        str,
+        typer.Argument(
+            help="列表型配置项（目前支持 outdated_ignore）",
+            autocompletion=complete_config_list_key,
+        ),
+    ],
+    values: Annotated[
+        list[str],
+        typer.Argument(help="要添加的值，可提供多个或用逗号分隔", autocompletion=complete_outdated_package),
+    ],
 ) -> None:
     """向列表型配置项添加值。
 
@@ -242,8 +271,17 @@ def config_add_cmd(
 
 @config_app.command("remove")
 def config_remove_cmd(
-    key: Annotated[str, typer.Argument(help="列表型配置项（目前支持 outdated_ignore）")],
-    values: Annotated[list[str], typer.Argument(help="要移除的值，可提供多个或用逗号分隔")],
+    key: Annotated[
+        str,
+        typer.Argument(
+            help="列表型配置项（目前支持 outdated_ignore）",
+            autocompletion=complete_config_list_key,
+        ),
+    ],
+    values: Annotated[
+        list[str],
+        typer.Argument(help="要移除的值，可提供多个或用逗号分隔", autocompletion=complete_ignore_rule),
+    ],
 ) -> None:
     """从列表型配置项移除值。
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import shlex
 import shutil
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -47,6 +48,7 @@ from luna.search import search_all, search_manager
 # ---- 常量 / 辅助 ----
 
 GLOBAL_MANAGERS = {"bun", "npm", "pnpm", "yarn", "mise", "uv"}
+ALL_MANAGERS = "ALL"
 
 SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STATUS_COLORS = {
@@ -67,6 +69,21 @@ FOCUS_TARGETS: dict[str, str] = {
 
 CSS_PATH = "app.tcss"
 
+
+@dataclass(frozen=True)
+class InstalledRow:
+    """TUI 里带管理器归属的已安装包（ALL 模式需要区分来源）。"""
+
+    manager: str
+    package: InstalledPackage
+
+
+@dataclass(frozen=True)
+class OutdatedRow:
+    """TUI 里带管理器归属的可升级包。"""
+
+    manager: str
+    package: OutdatedPackage
 
 
 def _default_global(name: str) -> bool:
@@ -376,8 +393,16 @@ class InfoScreen(ModalScreen[None]):
             with VerticalScroll(classes="modal-command info-body"):
                 yield Static(self._body, markup=False)
             with Horizontal(classes="modal-actions"):
-                yield Static("Esc / q 关闭", classes="modal-keyhint")
+                yield Static("Esc / q / i 关闭", classes="modal-keyhint")
                 yield Button("关闭", id="info-close", classes="btn-ghost")
+
+    def on_mount(self) -> None:
+        try:
+            body = self.query_one(".info-body", VerticalScroll)
+            body.can_focus = True
+            body.focus()
+        except Exception:
+            pass
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(None)
@@ -400,23 +425,24 @@ class HelpScreen(ModalScreen[None]):
         (
             "通用",
             [
+                ("0", "切换到 ALL，汇总查看全部管理器"),
                 ("1 - 5", "切换标签页（已安装 / 可升级 / 搜索 / 概览 / 历史）"),
                 ("Tab / Shift+Tab", "在控件间切换焦点"),
                 ("m", "把焦点移到左侧管理器列表"),
-                ("[ / ]", "切换到上一个 / 下一个可用管理器"),
+                ("[ / ]", "在 ALL 和可用管理器之间切换"),
                 ("/", "聚焦过滤框（已安装 / 可升级 / 历史）或搜索框"),
                 ("r / Shift+R", "刷新当前标签页 / 强制刷新"),
-                ("?", "打开本帮助"),
+                ("? / F1", "打开本帮助"),
                 ("q / Ctrl+Q", "退出 luna TUI"),
             ],
         ),
         (
             "包操作",
             [
-                ("i", "安装包（搜索页安装选中结果）"),
-                ("x", "卸载选中的包"),
+                ("i", "安装包（ALL 下用默认管理器；搜索页安装选中结果）"),
+                ("x", "卸载选中的包（ALL 下使用该包所属管理器）"),
                 ("u", "升级选中的包；在「可升级」页升级当前行"),
-                ("v / Enter", "查看选中包的原始信息"),
+                ("v / Enter", "查看选中包或历史命令的详情"),
                 ("o", "跳到「可升级」页并检查更新"),
                 ("s", "跳到搜索页并聚焦搜索框"),
             ],
@@ -424,9 +450,10 @@ class HelpScreen(ModalScreen[None]):
         (
             "列表与对话框",
             [
-                ("↑ ↓ / PgUp PgDn", "在列表中移动"),
+                ("↑ ↓ / PgUp PgDn", "在列表或帮助内容中滚动"),
+                ("Home / End", "跳到列表开头 / 结尾"),
                 ("Esc", "清空输入 / 返回列表 / 关闭对话框"),
-                ("Enter", "确认对话框，或在搜索框中提交"),
+                ("Enter", "触发聚焦的按钮 / 提交搜索 / 查看详情"),
                 ("y / n", "在确认框中确认 / 取消"),
             ],
         ),
@@ -444,12 +471,20 @@ class HelpScreen(ModalScreen[None]):
                 table.add_row(f"  {key}", description)
         with Vertical(classes="modal-card help-card"):
             yield Static("\uf059  快捷键帮助", classes="modal-title")
-            yield Static("在任意页面按 ? 都可以再次打开这份说明。", classes="modal-sub")
+            yield Static("在任意页面按 ? 或 F1 再次打开；用 ↑↓ 滚动。", classes="modal-sub")
             with VerticalScroll(classes="modal-command help-body"):
                 yield Static(table, markup=False)
             with Horizontal(classes="modal-actions"):
-                yield Static("Esc / q 关闭", classes="modal-keyhint")
+                yield Static("Esc / q / ? / F1 关闭", classes="modal-keyhint")
                 yield Button("知道了", id="help-close", classes="btn-primary")
+
+    def on_mount(self) -> None:
+        try:
+            body = self.query_one(".help-body", VerticalScroll)
+            body.can_focus = True
+            body.focus()
+        except Exception:
+            pass
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(None)
@@ -481,6 +516,7 @@ class LunaTUI(App[None]):
         Binding("left_square_bracket", "prev_manager", "上一个管理器", show=False),
         Binding("right_square_bracket", "next_manager", "下一个管理器", show=False),
         Binding("escape", "escape", "返回", show=False),
+        Binding("0", "select_all_managers", "ALL 全部管理器", show=False),
         Binding("1", "show_tab_installed", "已安装", show=False),
         Binding("2", "show_tab_outdated", "可升级", show=False),
         Binding("3", "show_tab_search", "搜索", show=False),
@@ -496,10 +532,10 @@ class LunaTUI(App[None]):
         self._versions: dict[str, str | None] = {}
         self._default_name: str | None = None
         self._current_manager: str = ""
-        self._installed: list[InstalledPackage] = []
-        self._installed_visible: list[InstalledPackage] = []
-        self._outdated_current: list[OutdatedPackage] = []
-        self._outdated_visible: list[OutdatedPackage] = []
+        self._installed: list[InstalledRow] = []
+        self._installed_visible: list[InstalledRow] = []
+        self._outdated_current: list[OutdatedRow] = []
+        self._outdated_visible: list[OutdatedRow] = []
         self._search_rows: list[tuple[str, SearchResult]] = []
         self._search_done: bool = False
         self._history_entries: list[Any] = []
@@ -529,7 +565,7 @@ class LunaTUI(App[None]):
                 yield Static("包管理器", classes="section-label")
                 yield OptionList(id="manager-list", compact=True)
                 yield Static("", id="side-summary", classes="side-summary")
-                yield Static("Enter 选择 · m 聚焦\n[ ] 切换 · ? 帮助", id="side-hint", classes="side-hint", markup=False)
+                yield Static("Enter 选择 · m 聚焦\n[ ] 切换 · 0 ALL · ? 帮助", id="side-hint", classes="side-hint", markup=False)
             with Vertical(id="main"):
                 with TabbedContent(initial="tab-installed", id="tabs"):
                     with TabPane("已安装", id="tab-installed"):
@@ -651,6 +687,7 @@ class LunaTUI(App[None]):
                 self._current_manager = all_managers()[0].name
             self._refresh_sidebar()
             self._refresh_topbar()
+            self._refresh_search_scope()
             self._refresh_overview()
             loaded = await self._load_installed(self._current_manager, announce=False)
             self._render_outdated_table()
@@ -743,42 +780,91 @@ class LunaTUI(App[None]):
         if button.disabled != disabled:
             button.disabled = disabled
 
+    def _manager_available(self, name: str | None) -> bool:
+        return bool(name and name != ALL_MANAGERS and self._available_map.get(name))
+
+    def _supports(self, name: str | None, action: str) -> bool:
+        """指定管理器当前是否可用并支持某项能力。"""
+        if not self._manager_available(name):
+            return False
+        try:
+            return resolve_manager(str(name)).supports(action)
+        except LunaError:
+            return False
+
+    def _refresh_search_scope(self) -> None:
+        """ALL 模式下搜索固定为全部管理器，其它模式下跟随切换按钮。"""
+        try:
+            button = self.query_one("#btn-search-scope", Button)
+        except Exception:
+            return
+        if self._current_manager == ALL_MANAGERS:
+            button.label = "范围：全部管理器"
+            button.disabled = True
+        else:
+            button.disabled = False
+            button.label = "范围：全部管理器" if self._search_scope == "all" else "范围：当前管理器"
+
     def _refresh_action_buttons(self) -> None:
         """根据当前管理器能力和选中项刷新按钮可用状态。"""
         manager = self._current_manager
-        cls = None
-        if manager:
-            try:
-                cls = resolve_manager(manager)
-            except LunaError:
-                cls = None
-        available = bool(self._available_map.get(manager))
-        active = available and cls is not None
-        supports = (lambda action: bool(active and cls and cls.supports(action)))
+        all_mode = manager == ALL_MANAGERS
+        available = self._manager_available(manager)
+        active = available and not all_mode
 
         selected = self._selected_installed()
-        self._set_button_disabled("#btn-install", not supports("install"))
-        self._set_button_disabled("#btn-uninstall", not (selected is not None and supports("uninstall")))
-        self._set_button_disabled("#btn-upgrade", not (selected is not None and supports("upgrade")))
-        self._set_button_disabled("#btn-info", not (selected is not None and supports("info")))
+        install_target = self._default_name if all_mode else manager
+        self._set_button_disabled("#btn-install", not self._supports(install_target, "install"))
+        self._set_button_disabled(
+            "#btn-uninstall",
+            not (selected is not None and self._supports(selected.manager, "uninstall")),
+        )
+        self._set_button_disabled(
+            "#btn-upgrade",
+            not (selected is not None and self._supports(selected.manager, "upgrade")),
+        )
+        self._set_button_disabled(
+            "#btn-info",
+            not (selected is not None and self._supports(selected.manager, "info")),
+        )
 
         outdated = self._selected_outdated()
-        self._set_button_disabled("#btn-check-outdated", not supports("outdated"))
-        self._set_button_disabled("#btn-outdated-upgrade", not (outdated is not None and supports("upgrade")))
+        if all_mode:
+            can_check = any(
+                self._available_map.get(cls.name) and cls.supports("outdated")
+                for cls in all_managers()
+            )
+            can_upgrade_any = any(
+                self._supports(row.manager, "upgrade") for row in self._outdated_current
+            )
+        else:
+            can_check = self._supports(manager, "outdated")
+            can_upgrade_any = active and self._supports(manager, "upgrade")
+        self._set_button_disabled("#btn-check-outdated", not can_check)
+        self._set_button_disabled(
+            "#btn-outdated-upgrade",
+            not (outdated is not None and self._supports(outdated.manager, "upgrade")),
+        )
         self._set_button_disabled(
             "#btn-outdated-upgrade-all",
-            not (bool(self._outdated_current) and supports("upgrade")),
+            not (bool(self._outdated_current) and can_upgrade_any),
         )
 
         search_row = self._selected_search()
         self._set_button_disabled("#btn-search-install", search_row is None)
         self._set_button_disabled("#btn-search-info", search_row is None)
 
-        default = self._default_name == manager
-        self._set_button_disabled("#btn-overview-default", not available or default)
-        self._set_button_disabled("#btn-overview-update", not supports("update"))
-        self._set_button_disabled("#btn-overview-cache-clean", not supports("cache_clean"))
-        self._set_button_disabled("#btn-overview-upgrade-all", not supports("upgrade"))
+        if all_mode:
+            self._set_button_disabled("#btn-overview-default", True)
+            self._set_button_disabled("#btn-overview-update", True)
+            self._set_button_disabled("#btn-overview-cache-clean", True)
+            self._set_button_disabled("#btn-overview-upgrade-all", True)
+        else:
+            default = self._default_name == manager
+            self._set_button_disabled("#btn-overview-default", not available or default)
+            self._set_button_disabled("#btn-overview-update", not self._supports(manager, "update"))
+            self._set_button_disabled("#btn-overview-cache-clean", not self._supports(manager, "cache_clean"))
+            self._set_button_disabled("#btn-overview-upgrade-all", not self._supports(manager, "upgrade"))
 
         self._set_button_disabled("#btn-clear-history", not bool(self._history_entries))
 
@@ -792,6 +878,14 @@ class LunaTUI(App[None]):
         options: list[Option] = []
         available_names = [name for name in DETECTION_ORDER if self._available_map.get(name)]
         unavailable_names = [cls.name for cls in all_managers() if not self._available_map.get(cls.name)]
+        all_item = RichText()
+        all_item.append("\uf00a ", style="#cba6f7")
+        all_item.append("ALL", style="bold #f5c2e7")
+        all_item.append("  全部管理器", style="#7f849c")
+        total_outdated = sum(self._outdated_counts.values())
+        if total_outdated:
+            all_item.append(f"  {total_outdated}↑", style="#f9e2af")
+        options.append(Option(all_item, id=ALL_MANAGERS))
         for name in available_names + unavailable_names:
             available = bool(self._available_map.get(name))
             item = RichText()
@@ -818,8 +912,60 @@ class LunaTUI(App[None]):
         except Exception:
             pass
 
+    def _refresh_overview_all(self) -> None:
+        classes = sorted(
+            all_managers(),
+            key=lambda cls: (
+                DETECTION_ORDER.index(cls.name) if cls.name in DETECTION_ORDER else len(DETECTION_ORDER),
+                cls.name,
+            ),
+        )
+        available_count = sum(1 for cls in classes if self._available_map.get(cls.name))
+        header = RichText()
+        header.append("\uf00a  ", style="#cba6f7")
+        header.append("ALL", style="bold #f5c2e7")
+        header.append("  全部管理器", style="#b4befe")
+        header.append(f"  可用 {available_count}/{len(classes)}", style="#f9e2af")
+        header.append(f"  默认 {self._default_name or '—'}", style="#a6e3a1")
+        try:
+            self.query_one("#overview-header", Static).update(header)
+        except Exception:
+            pass
+
+        table = RichTable.grid(padding=(0, 1))
+        table.add_column("管理器", style="#cba6f7", no_wrap=True)
+        table.add_column("状态", no_wrap=True)
+        table.add_column("版本", style="#94e2d5", no_wrap=True)
+        table.add_column("可升级", justify="right", no_wrap=True)
+        table.add_column("说明", ratio=1)
+        for cls in classes:
+            available = bool(self._available_map.get(cls.name))
+            name_text = RichText(cls.name, style="bold #cdd6f4" if available else "#6c7086")
+            if available and cls.name == self._default_name:
+                name_text.append("  默认", style="#f9e2af")
+            status = RichText("可用" if available else "未安装", style="#a6e3a1" if available else "#585b70")
+            version = (self._versions.get(cls.name) or "—") if available else "—"
+            outdated_count = self._outdated_counts.get(cls.name, 0) if available else 0
+            outdated_text = RichText(str(outdated_count), style="#f9e2af") if outdated_count else RichText("—", style="#6c7086")
+            table.add_row(
+                name_text,
+                status,
+                RichText(version, style="#94e2d5" if available else "#585b70"),
+                outdated_text,
+                RichText(cls.summary, style="#9399b2" if available else "#6c7086"),
+            )
+        table.add_row("", "", "", "", RichText("选择左侧单个管理器可查看详情和执行操作。", style="#6c7086"))
+        try:
+            self.query_one("#overview-body", Static).update(table)
+        except Exception:
+            pass
+        self._refresh_action_buttons()
+
     def _refresh_overview(self) -> None:
         if not self._current_manager:
+            return
+        if self._current_manager == ALL_MANAGERS:
+            self._refresh_overview_all()
             return
         try:
             cls = resolve_manager(self._current_manager)
@@ -898,6 +1044,72 @@ class LunaTUI(App[None]):
     async def _load_installed(self, name: str, *, announce: bool = True) -> bool:
         self._installed_load_token += 1
         token = self._installed_load_token
+        if name == ALL_MANAGERS:
+            classes = sorted(
+                (
+                    cls
+                    for cls in all_managers()
+                    if self._available_map.get(cls.name) and cls.supports("list")
+                ),
+                key=lambda cls: (
+                    DETECTION_ORDER.index(cls.name)
+                    if cls.name in DETECTION_ORDER
+                    else len(DETECTION_ORDER),
+                    cls.name,
+                ),
+            )
+            if not classes:
+                if token != self._installed_load_token or self._current_manager != name:
+                    return False
+                self._installed = []
+                self._installed_visible = []
+                self._render_installed_table()
+                self._set_empty(
+                    "installed-empty",
+                    "\uf05e",
+                    "没有可列出已安装包的管理器",
+                    "请先安装至少一个可用的包管理器",
+                )
+                self._set_status("没有可列出已安装包的管理器", error=True)
+                return False
+            if announce:
+                self._set_status("正在读取全部管理器的已安装包…", loading=True)
+            try:
+                self.query_one("#installed-count", Static).update("…")
+            except Exception:
+                pass
+
+            async def load_one(cls: Any) -> tuple[str, list[InstalledPackage], str | None]:
+                try:
+                    packages = await asyncio.to_thread(cls().list_installed)
+                    return cls.name, packages, None
+                except Exception as exc:  # noqa: BLE001 - 单个管理器失败不影响其它管理器
+                    return cls.name, [], str(exc)
+
+            results = await asyncio.gather(*(load_one(cls) for cls in classes))
+            if token != self._installed_load_token or self._current_manager != name:
+                return False
+            rows: list[InstalledRow] = []
+            failures: list[tuple[str, str]] = []
+            for manager_name, packages, failure in results:
+                if failure is not None:
+                    failures.append((manager_name, failure))
+                    continue
+                rows.extend(InstalledRow(manager_name, package) for package in packages)
+            rows.sort(key=lambda row: (row.package.name.lower(), row.manager))
+            self._installed = rows
+            self._render_installed_table()
+            if announce:
+                if failures:
+                    failed_names = "、".join(manager_name for manager_name, _ in failures)
+                    self._set_status(
+                        f"ALL：{len(rows)} 个已安装包（{failed_names} 读取失败）",
+                        error=True,
+                    )
+                else:
+                    self._set_status(f"ALL：{len(rows)} 个已安装包", ok=True)
+            return True
+
         try:
             cls = resolve_manager(name)
         except LunaError as exc:
@@ -946,7 +1158,10 @@ class LunaTUI(App[None]):
             return False
         if token != self._installed_load_token or self._current_manager != name:
             return False
-        self._installed = sorted(packages, key=lambda item: item.name.lower())
+        self._installed = [
+            InstalledRow(name, package)
+            for package in sorted(packages, key=lambda item: item.name.lower())
+        ]
         self._render_installed_table()
         if announce:
             self._set_status(f"{name}：{len(packages)} 个已安装包", ok=True)
@@ -958,48 +1173,75 @@ class LunaTUI(App[None]):
         except Exception:
             return
         pane = self._pane_width()
-        name_w, version_w = 32, 16
-        extra_w = max(10, pane - name_w - version_w - 6)
-        self._ensure_columns(
-            table,
-            [("包名", name_w), ("版本", version_w), ("备注", extra_w)],
-        )
+        all_mode = self._current_manager == ALL_MANAGERS
+        if all_mode:
+            name_w, manager_w, version_w = 27, 10, 14
+            extra_w = max(10, pane - name_w - manager_w - version_w - 8)
+            self._ensure_columns(
+                table,
+                [
+                    ("包名", name_w),
+                    ("管理器", manager_w),
+                    ("版本", version_w),
+                    ("备注", extra_w),
+                ],
+            )
+        else:
+            name_w, version_w = 32, 16
+            extra_w = max(10, pane - name_w - version_w - 6)
+            self._ensure_columns(
+                table,
+                [("包名", name_w), ("版本", version_w), ("备注", extra_w)],
+            )
         query = ""
         try:
             query = self.query_one("#installed-filter", Input).value.strip()
         except Exception:
             query = ""
         previous = self._selected_installed()
-        previous_name = previous.name if previous is not None else None
+        previous_key = (previous.manager, previous.package.name) if previous is not None else None
         lower_query = query.lower()
-        visible: list[InstalledPackage] = []
-        for package in self._installed:
-            haystack = f"{package.name} {package.version} {package.extra}".lower()
+        visible: list[InstalledRow] = []
+        for row in self._installed:
+            package = row.package
+            haystack = f"{row.manager} {package.name} {package.version} {package.extra}".lower()
             if not lower_query or lower_query in haystack:
-                visible.append(package)
+                visible.append(row)
         self._installed_visible = visible
         table.clear()
-        for package in visible:
-            table.add_row(
-                self._cell(package.name, name_w, "#f5c2e7", bold=True),
-                self._cell(package.version or "—", version_w, "#94e2d5"),
-                self._cell(package.extra or "—", extra_w, "#7f849c"),
-            )
+        for row in visible:
+            package = row.package
+            if all_mode:
+                table.add_row(
+                    self._cell(package.name, name_w, "#f5c2e7", bold=True),
+                    self._cell(row.manager, manager_w, "#cba6f7"),
+                    self._cell(package.version or "—", version_w, "#94e2d5"),
+                    self._cell(package.extra or "—", extra_w, "#7f849c"),
+                )
+            else:
+                table.add_row(
+                    self._cell(package.name, name_w, "#f5c2e7", bold=True),
+                    self._cell(package.version or "—", version_w, "#94e2d5"),
+                    self._cell(package.extra or "—", extra_w, "#7f849c"),
+                )
         try:
             self.query_one("#installed-count", Static).update(f"{len(visible)}/{len(self._installed)}")
         except Exception:
             pass
         if not self._installed:
-            self._set_empty("installed-empty", "\uf0b3", "还没有已安装的包", "按 i 安装，或按 s 搜索包")
+            if all_mode:
+                self._set_empty("installed-empty", "\uf0b3", "还没有读取到已安装的包", "按 i 安装，或按 s 搜索包")
+            else:
+                self._set_empty("installed-empty", "\uf0b3", "还没有已安装的包", "按 i 安装，或按 s 搜索包")
         elif not visible:
             self._set_empty("installed-empty", "\uf002", f"没有匹配「{query}」的包", "按 Esc 清空过滤条件")
         else:
             self._set_empty("installed-empty", "\uf0b3", None)
         if visible:
             target = 0
-            if previous_name is not None:
-                for index, package in enumerate(visible):
-                    if package.name == previous_name:
+            if previous_key is not None:
+                for index, row in enumerate(visible):
+                    if (row.manager, row.package.name) == previous_key:
                         target = index
                         break
             try:
@@ -1013,8 +1255,8 @@ class LunaTUI(App[None]):
             detail = self.query_one("#installed-detail", Static)
         except Exception:
             return
-        package = self._selected_installed()
-        if package is None:
+        row = self._selected_installed()
+        if row is None:
             if not self._installed:
                 detail.update(RichText("还没有已安装的包，按 i 安装。", style="#6c7086"))
             elif self._installed_visible:
@@ -1022,16 +1264,30 @@ class LunaTUI(App[None]):
             else:
                 detail.update(RichText("没有匹配过滤条件的包，按 Esc 清空过滤。", style="#6c7086"))
         else:
-            text = RichText.assemble(
-                (package.name, "bold #f5c2e7"),
-                ("  ", ""),
-                (package.version or "—", "#94e2d5"),
-            )
+            package = row.package
+            text = RichText()
+            if self._current_manager == ALL_MANAGERS:
+                text.append(f"[{row.manager}] ", style="#cba6f7")
+            text.append(package.name, style="bold #f5c2e7")
+            text.append("  ")
+            text.append(package.version or "—", style="#94e2d5")
             if package.extra:
                 text.append("  ")
                 text.append(package.extra, style="#7f849c")
             detail.update(text)
         self._refresh_action_buttons()
+
+    def _selected_installed(self) -> InstalledRow | None:
+        try:
+            table = self.query_one("#installed-table", DataTable)
+        except Exception:
+            return None
+        if table.row_count == 0:
+            return None
+        row = table.cursor_row
+        if row < 0 or row >= len(self._installed_visible):
+            return None
+        return self._installed_visible[row]
 
     def _selected_installed(self) -> InstalledPackage | None:
         try:
@@ -1046,23 +1302,41 @@ class LunaTUI(App[None]):
         return self._installed_visible[row]
 
     def _show_cached_outdated(self, name: str) -> bool:
-        """用缓存填充可升级表格，返回是否有该管理器的缓存结果。"""
+        """用缓存填充可升级表格，返回是否有对应管理器的缓存结果。"""
         cached = read_outdated_cache()
         if cached is None:
             return False
         _, managers = cached
+        rules = load_config().outdated_ignore
+        if name == ALL_MANAGERS:
+            if not managers:
+                return False
+            rows = [
+                OutdatedRow(manager_name, item)
+                for manager_name, items in managers.items()
+                for item in items
+                if not is_ignored(manager_name, item.name, rules)
+            ]
+            rows.sort(key=lambda row: (row.package.name.lower(), row.manager))
+            self._outdated_current = rows
+            self._render_outdated_table()
+            return True
         if name not in managers:
             return False
-        rules = load_config().outdated_ignore
         self._outdated_current = [
-            item for item in managers[name] if not is_ignored(name, item.name, rules)
+            OutdatedRow(name, item)
+            for item in managers[name]
+            if not is_ignored(name, item.name, rules)
         ]
         self._render_outdated_table()
         return True
 
     async def _check_outdated(self, name: str) -> None:
-        """实时检查指定管理器的可升级包并写入缓存。"""
+        """实时检查指定管理器（或全部管理器）的可升级包并写入缓存。"""
         if name != self._current_manager:
+            return
+        if name == ALL_MANAGERS:
+            await self._check_outdated_all()
             return
         self._outdated_load_token += 1
         token = self._outdated_load_token
@@ -1093,6 +1367,7 @@ class LunaTUI(App[None]):
         # 先展示缓存（如果还没展示过），让界面立刻有内容
         had_cache = self._show_cached_outdated(name)
         if not had_cache:
+            self._outdated_current = []
             self._render_outdated_table()
             self._set_empty(
                 "outdated-empty",
@@ -1120,7 +1395,9 @@ class LunaTUI(App[None]):
         if name in results:
             rules = load_config().outdated_ignore
             self._outdated_current = [
-                item for item in results[name] if not is_ignored(name, item.name, rules)
+                OutdatedRow(name, item)
+                for item in results[name]
+                if not is_ignored(name, item.name, rules)
             ]
             self._outdated_counts[name] = len(self._outdated_current)
             self._render_outdated_table()
@@ -1137,6 +1414,90 @@ class LunaTUI(App[None]):
             self.notify(failures[name], severity="warning", timeout=6)
             return
         self._set_status(f"{name}：{len(self._outdated_current)} 个可升级包", ok=True)
+
+    async def _check_outdated_all(self) -> None:
+        """检查全部可用且支持更新检查的管理器。"""
+        self._outdated_load_token += 1
+        token = self._outdated_load_token
+        classes = sorted(
+            (
+                cls
+                for cls in all_managers()
+                if self._available_map.get(cls.name) and cls.supports("outdated")
+            ),
+            key=lambda cls: (
+                DETECTION_ORDER.index(cls.name)
+                if cls.name in DETECTION_ORDER
+                else len(DETECTION_ORDER),
+                cls.name,
+            ),
+        )
+        if not classes:
+            self._outdated_current = []
+            self._render_outdated_table()
+            self._set_empty(
+                "outdated-empty",
+                "\uf05e",
+                "没有支持检查更新的管理器",
+                "请先安装一个支持「检查更新」的包管理器",
+            )
+            self._set_status("没有支持检查更新的管理器", error=True)
+            return
+
+        had_cache = self._show_cached_outdated(ALL_MANAGERS)
+        if not had_cache:
+            self._outdated_current = []
+            self._render_outdated_table()
+            self._set_empty(
+                "outdated-empty",
+                "\uf0e7",
+                f"正在检查 {len(classes)} 个管理器的可升级包…",
+                "稍等，结果会自动刷新",
+            )
+            self._set_status("正在检查全部管理器的可升级包…", loading=True)
+        else:
+            self._set_status("正在检查全部管理器的可升级包（当前显示缓存）…", loading=True)
+        self._refresh_sidebar()
+
+        try:
+            results, failures = await asyncio.to_thread(collect_outdated, classes)
+        except Exception as exc:  # noqa: BLE001 - 检查失败只提示，不影响界面
+            if token == self._outdated_load_token and self._current_manager == ALL_MANAGERS:
+                if not had_cache:
+                    self._set_empty("outdated-empty", "\uf071", "检查可升级包失败", str(exc))
+                self._set_status(f"检查失败：{exc}", error=True)
+            self.notify(str(exc), severity="error", timeout=6)
+            return
+        if token != self._outdated_load_token or self._current_manager != ALL_MANAGERS:
+            return
+
+        rules = load_config().outdated_ignore
+        rows: list[OutdatedRow] = []
+        for manager_name, items in results.items():
+            filtered = [item for item in items if not is_ignored(manager_name, item.name, rules)]
+            self._outdated_counts[manager_name] = len(filtered)
+            rows.extend(OutdatedRow(manager_name, item) for item in filtered)
+        rows.sort(key=lambda row: (row.package.name.lower(), row.manager))
+        self._outdated_current = rows
+        self._render_outdated_table()
+        if results:
+            try:
+                await asyncio.to_thread(write_outdated_cache, results, merge=True)
+            except Exception:  # noqa: BLE001 - 缓存写入失败不影响结果展示
+                pass
+        self._refresh_sidebar()
+
+        if failures:
+            failed_names = "、".join(sorted(failures))
+            if not results and not rows:
+                first = next(iter(failures.values()))
+                self._set_empty("outdated-empty", "\uf071", "检查可升级包失败", first)
+            self._set_status(
+                f"ALL：{len(rows)} 个可升级包（{failed_names} 检查失败）",
+                error=True,
+            )
+            return
+        self._set_status(f"ALL：{len(rows)} 个可升级包", ok=True)
 
     async def _open_outdated_tab(self) -> None:
         """打开可升级标签页：先显示缓存，再实时检查一次。"""
@@ -1170,23 +1531,25 @@ class LunaTUI(App[None]):
         except Exception:
             query = ""
         previous = self._selected_outdated()
-        previous_name = previous.name if previous is not None else None
+        previous_key = (previous.manager, previous.package.name) if previous is not None else None
         lower_query = query.lower()
         visible = [
-            item
-            for item in self._outdated_current
+            row
+            for row in self._outdated_current
             if not lower_query
-            or lower_query in f"{item.name} {item.current} {item.latest} {item.extra}".lower()
+            or lower_query
+            in f"{row.manager} {row.package.name} {row.package.current} {row.package.latest} {row.package.extra}".lower()
         ]
         self._outdated_visible = visible
         table.clear()
-        for item in visible:
+        for row in visible:
+            item = row.package
             table.add_row(
                 self._cell(item.name, name_w, "#f5c2e7", bold=True),
                 self._cell(item.current or "—", version_w, "#f9e2af"),
                 self._cell(item.latest or "—", version_w, "#a6e3a1"),
                 self._cell(item.extra or "—", extra_w, "#7f849c"),
-                self._cell(self._current_manager, manager_w, "#cba6f7"),
+                self._cell(row.manager, manager_w, "#cba6f7"),
             )
         total = len(self._outdated_current)
         count_text = f"{len(visible)}/{total}" if query else str(total)
@@ -1202,9 +1565,9 @@ class LunaTUI(App[None]):
             self._set_empty("outdated-empty", "\uf0e7", None)
         if visible:
             target = 0
-            if previous_name is not None:
-                for index, item in enumerate(visible):
-                    if item.name == previous_name:
+            if previous_key is not None:
+                for index, row in enumerate(visible):
+                    if (row.manager, row.package.name) == previous_key:
                         target = index
                         break
             try:
@@ -1218,8 +1581,8 @@ class LunaTUI(App[None]):
             detail = self.query_one("#outdated-detail", Static)
         except Exception:
             return
-        item = self._selected_outdated()
-        if item is None:
+        row = self._selected_outdated()
+        if row is None:
             if not self._outdated_current:
                 detail.update(RichText("暂无可升级的包，按 o 检查更新。", style="#6c7086"))
             elif self._outdated_visible:
@@ -1227,20 +1590,22 @@ class LunaTUI(App[None]):
             else:
                 detail.update(RichText("没有匹配过滤条件的包，按 Esc 清空过滤。", style="#6c7086"))
         else:
-            text = RichText.assemble(
-                (item.name, "bold #f5c2e7"),
-                ("  ", ""),
-                (item.current or "—", "#f9e2af"),
-                (" → ", "#6c7086"),
-                (item.latest or "—", "#a6e3a1"),
-            )
+            item = row.package
+            text = RichText()
+            if self._current_manager == ALL_MANAGERS:
+                text.append(f"[{row.manager}] ", style="#cba6f7")
+            text.append(item.name, style="bold #f5c2e7")
+            text.append("  ")
+            text.append(item.current or "—", style="#f9e2af")
+            text.append(" → ", style="#6c7086")
+            text.append(item.latest or "—", style="#a6e3a1")
             if item.extra:
                 text.append("  ")
                 text.append(item.extra, style="#7f849c")
             detail.update(text)
         self._refresh_action_buttons()
 
-    def _selected_outdated(self) -> OutdatedPackage | None:
+    def _selected_outdated(self) -> OutdatedRow | None:
         try:
             table = self.query_one("#outdated-table", DataTable)
         except Exception:
@@ -1257,6 +1622,8 @@ class LunaTUI(App[None]):
         if not query:
             self._set_status("请输入搜索关键词。", error=True)
             return
+        if self._current_manager == ALL_MANAGERS:
+            scope = "all"
         self._last_search_query = query
         config = load_config()
         self._set_status(f"正在搜索 {query}…", loading=True)
@@ -1538,7 +1905,8 @@ class LunaTUI(App[None]):
         self._outdated_visible = []
         self._render_installed_table()
         self._render_outdated_table()
-        self._set_empty("installed-empty", "\uf0b3", f"正在读取 {name} 的已安装包…")
+        target_label = "全部管理器" if name == ALL_MANAGERS else name
+        self._set_empty("installed-empty", "\uf0b3", f"正在读取 {target_label} 的已安装包…")
         try:
             self.query_one("#installed-count", Static).update("…")
         except Exception:
@@ -1546,13 +1914,21 @@ class LunaTUI(App[None]):
         self._refresh_overview()
         self._refresh_topbar()
         self._refresh_sidebar()
+        self._refresh_search_scope()
         self._outdated_tab_loaded = False
-        self._set_status(f"正在读取 {name} 的已安装包…", loading=True)
+        self._set_status(f"正在读取 {target_label} 的已安装包…", loading=True)
         loaded = await self._load_installed(self._current_manager, announce=False)
         if self._active_tab == "tab-outdated":
             self.run_worker(self._open_outdated_tab(), exclusive=True, group="outdated")
+        if self._active_tab == "tab-search" and self._last_search_query:
+            scope = "all" if self._current_manager == ALL_MANAGERS else self._search_scope
+            self.run_worker(
+                self._do_search(self._last_search_query, scope),
+                exclusive=True,
+                group="search",
+            )
         if loaded:
-            self._set_status(f"已切换到 {name}", ok=True)
+            self._set_status(f"已切换到 {target_label}", ok=True)
         self._refresh_action_buttons()
 
     def on_resize(self) -> None:
@@ -1704,27 +2080,34 @@ class LunaTUI(App[None]):
             self._overview_upgrade_all()
 
     def _toggle_search_scope(self) -> None:
+        if self._current_manager == ALL_MANAGERS:
+            self._set_status("ALL 模式固定搜索全部管理器。", error=True)
+            return
         if self._search_scope == "current":
             self._search_scope = "all"
-            label = "范围：全部管理器"
         else:
             self._search_scope = "current"
-            label = "范围：当前管理器"
-        try:
-            self.query_one("#btn-search-scope", Button).label = label
-        except Exception:
-            pass
+        self._refresh_search_scope()
         if self._last_search_query:
-            self.run_worker(self._do_search(self._last_search_query, self._search_scope), exclusive=True, group="search")
+            self.run_worker(
+                self._do_search(self._last_search_query, self._search_scope),
+                exclusive=True,
+                group="search",
+            )
 
     # ---- 操作 ----
 
     def action_show_help(self) -> None:
         self.push_screen(HelpScreen())
 
+    def action_select_all_managers(self) -> None:
+        if self._current_manager == ALL_MANAGERS:
+            return
+        self.run_worker(self._switch_manager(ALL_MANAGERS), exclusive=True, group="switch")
+
     def action_focus_managers(self) -> None:
         self._focus_selector("#manager-list")
-        self._set_status("用 ↑↓ 或 Enter 选择管理器，[ / ] 快速切换")
+        self._set_status("用 ↑↓ 或 Enter 选择管理器，[ / ] 快速切换，0 查看全部")
 
     def action_focus_filter(self) -> None:
         selectors = {
@@ -1763,11 +2146,12 @@ class LunaTUI(App[None]):
         self._cycle_manager(1)
 
     def _cycle_manager(self, step: int) -> None:
-        names = [name for name in DETECTION_ORDER if self._available_map.get(name)]
-        if not names:
-            names = [cls.name for cls in all_managers()]
-        if not names:
+        available_names = [name for name in DETECTION_ORDER if self._available_map.get(name)]
+        if not available_names:
+            available_names = [cls.name for cls in all_managers()]
+        if not available_names:
             return
+        names = [ALL_MANAGERS, *available_names]
         try:
             index = names.index(self._current_manager)
         except ValueError:
@@ -1814,18 +2198,23 @@ class LunaTUI(App[None]):
         if not self._current_manager:
             self._set_status("请先选择一个管理器。", error=True)
             return
+        manager_name = self._default_name if self._current_manager == ALL_MANAGERS else self._current_manager
+        if not manager_name or not self._available_map.get(manager_name):
+            self._set_status("ALL 模式下没有可用的默认管理器，请先切换到一个具体管理器。", error=True)
+            self.notify("ALL 模式下没有可用的默认管理器", severity="warning", timeout=4)
+            return
         try:
-            cls = resolve_manager(self._current_manager)
+            cls = resolve_manager(manager_name)
         except LunaError as exc:
             self._set_status(str(exc), error=True)
             return
         if not cls.supports("install"):
-            self._set_status(f"{self._current_manager} 不支持安装", error=True)
-            self.notify(f"{self._current_manager} 不支持安装", severity="warning", timeout=4)
+            self._set_status(f"{manager_name} 不支持安装", error=True)
+            self.notify(f"{manager_name} 不支持安装", severity="warning", timeout=4)
             return
         self.push_screen(
-            InstallModal(self._current_manager, cls),
-            lambda result: self._on_install_result(self._current_manager, result),
+            InstallModal(manager_name, cls),
+            lambda result: self._on_install_result(manager_name, result),
         )
 
     def _on_install_result(self, manager_name: str, result: tuple[list[str], InstallOptions] | None) -> None:
@@ -1842,38 +2231,39 @@ class LunaTUI(App[None]):
         self._run_commands(
             commands,
             f"安装 {', '.join(packages)}",
-            reload_installed=manager_name == self._current_manager,
+            reload_installed=self._current_manager in {manager_name, ALL_MANAGERS},
             reload_outdated=False,
         )
 
     def action_uninstall_selected(self) -> None:
         package_name: str | None = None
+        manager_name: str | None = None
         if self._active_tab == "tab-outdated":
-            item = self._selected_outdated()
-            if item is not None:
-                package_name = item.name
+            row = self._selected_outdated()
+            if row is not None:
+                manager_name = row.manager
+                package_name = row.package.name
         elif self._active_tab == "tab-installed":
-            package = self._selected_installed()
-            if package is not None:
-                package_name = package.name
+            row = self._selected_installed()
+            if row is not None:
+                manager_name = row.manager
+                package_name = row.package.name
         else:
             self._set_status("请在「已安装」或「可升级」页选择要卸载的包。", error=True)
             return
-        if package_name is None:
+        if package_name is None or manager_name is None:
             self._set_status("请先选择一个要卸载的包。", error=True)
             return
-        if not self._current_manager:
-            return
         try:
-            cls = resolve_manager(self._current_manager)
+            cls = resolve_manager(manager_name)
         except LunaError as exc:
             self._set_status(str(exc), error=True)
             return
         if not cls.supports("uninstall"):
-            self._set_status(f"{self._current_manager} 不支持卸载", error=True)
-            self.notify(f"{self._current_manager} 不支持卸载", severity="warning", timeout=4)
+            self._set_status(f"{manager_name} 不支持卸载", error=True)
+            self.notify(f"{manager_name} 不支持卸载", severity="warning", timeout=4)
             return
-        opts = InstallOptions(global_=_installed_scope_global(self._current_manager), yes=True)
+        opts = InstallOptions(global_=_installed_scope_global(manager_name), yes=True)
         try:
             commands = cls().uninstall([package_name], opts)
         except LunaError as exc:
@@ -1882,7 +2272,7 @@ class LunaTUI(App[None]):
         self.push_screen(
             ConfirmScreen(
                 "确认卸载",
-                f"从 {self._current_manager} 卸载 {package_name} ？",
+                f"从 {manager_name} 卸载 {package_name} ？",
                 commands,
                 danger=True,
             ),
@@ -1898,22 +2288,22 @@ class LunaTUI(App[None]):
         if self._active_tab != "tab-installed":
             self._set_status("请在「已安装」或「可升级」页选择要升级的包。", error=True)
             return
-        package = self._selected_installed()
-        if package is None:
+        row = self._selected_installed()
+        if row is None:
             self._set_status("请先选择一个已安装的包。", error=True)
             return
-        if not self._current_manager:
-            return
+        manager_name = row.manager
+        package = row.package
         try:
-            cls = resolve_manager(self._current_manager)
+            cls = resolve_manager(manager_name)
         except LunaError as exc:
             self._set_status(str(exc), error=True)
             return
         if not cls.supports("upgrade"):
-            self._set_status(f"{self._current_manager} 不支持升级", error=True)
-            self.notify(f"{self._current_manager} 不支持升级", severity="warning", timeout=4)
+            self._set_status(f"{manager_name} 不支持升级", error=True)
+            self.notify(f"{manager_name} 不支持升级", severity="warning", timeout=4)
             return
-        opts = InstallOptions(global_=_installed_scope_global(self._current_manager), yes=True)
+        opts = InstallOptions(global_=_installed_scope_global(manager_name), yes=True)
         try:
             commands = cls().upgrade([package.name], opts)
         except LunaError as exc:
@@ -1922,7 +2312,7 @@ class LunaTUI(App[None]):
         self.push_screen(
             ConfirmScreen(
                 "确认升级",
-                f"升级 {self._current_manager} 的 {package.name} ？",
+                f"升级 {manager_name} 的 {package.name} ？",
                 commands,
             ),
             lambda ok: ok and self._run_commands(
@@ -1973,11 +2363,11 @@ class LunaTUI(App[None]):
             self._open_info(selected[0], selected[1].name)
             return
         if self._active_tab == "tab-outdated":
-            item = self._selected_outdated()
-            if item is None:
+            row = self._selected_outdated()
+            if row is None:
                 self._set_status("请先选择一个可升级的包。", error=True)
                 return
-            self._open_info(self._current_manager, item.name)
+            self._open_info(row.manager, row.package.name)
             return
         if self._active_tab == "tab-history":
             entry = self._selected_history()
@@ -1987,11 +2377,11 @@ class LunaTUI(App[None]):
             self.push_screen(InfoScreen("历史命令", entry.when, shlex.join(entry.argv)))
             return
         if self._active_tab == "tab-installed":
-            package = self._selected_installed()
-            if package is None:
+            row = self._selected_installed()
+            if row is None:
                 self._set_status("请先选择一个已安装的包。", error=True)
                 return
-            self._open_info(self._current_manager, package.name)
+            self._open_info(row.manager, row.package.name)
             return
         self._set_status("当前页面没有可查看详情的条目。", error=True)
 
@@ -2056,19 +2446,21 @@ class LunaTUI(App[None]):
             pass
 
     def _upgrade_outdated_selected(self) -> None:
-        item = self._selected_outdated()
-        if item is None:
+        row = self._selected_outdated()
+        if row is None:
             self._set_status("请先选择一个可升级的包。", error=True)
             return
+        manager_name = row.manager
+        item = row.package
         try:
-            cls = resolve_manager(self._current_manager)
+            cls = resolve_manager(manager_name)
         except LunaError as exc:
             self._set_status(str(exc), error=True)
             return
         if not cls.supports("upgrade"):
-            self._set_status(f"{self._current_manager} 不支持升级", error=True)
+            self._set_status(f"{manager_name} 不支持升级", error=True)
             return
-        opts = InstallOptions(global_=_installed_scope_global(self._current_manager), yes=True)
+        opts = InstallOptions(global_=_installed_scope_global(manager_name), yes=True)
         try:
             commands = cls().upgrade([item.name], opts)
         except LunaError as exc:
@@ -2077,7 +2469,7 @@ class LunaTUI(App[None]):
         self.push_screen(
             ConfirmScreen(
                 "确认升级",
-                f"升级 {self._current_manager} 的 {item.name}（{item.current} → {item.latest}）？",
+                f"升级 {manager_name} 的 {item.name}（{item.current} → {item.latest}）？",
                 commands,
             ),
             lambda ok: ok and self._run_commands(
@@ -2087,6 +2479,35 @@ class LunaTUI(App[None]):
 
     def _upgrade_all_outdated(self) -> None:
         if not self._current_manager:
+            return
+        if self._current_manager == ALL_MANAGERS:
+            managers = sorted({row.manager for row in self._outdated_current})
+            targets = [name for name in managers if self._supports(name, "upgrade")]
+            if not targets:
+                self._set_status("当前列表里没有支持升级的包管理器。", error=True)
+                return
+            commands: list[Any] = []
+            for manager_name in targets:
+                try:
+                    cls = resolve_manager(manager_name)
+                    opts = InstallOptions(global_=_installed_scope_global(manager_name), yes=True)
+                    commands.extend(cls().upgrade([], opts))
+                except LunaError as exc:
+                    self._set_status(str(exc), error=True)
+                    return
+            if not commands:
+                self._set_status("没有可执行的升级命令。", error=True)
+                return
+            self.push_screen(
+                ConfirmScreen(
+                    "确认升级全部",
+                    f"升级全部管理器的可升级包（{len(targets)} 个管理器）？",
+                    commands,
+                ),
+                lambda ok: ok and self._run_commands(
+                    commands, "升级全部管理器", reload_installed=True, reload_outdated=True
+                ),
+            )
             return
         try:
             cls = resolve_manager(self._current_manager)
@@ -2156,7 +2577,7 @@ class LunaTUI(App[None]):
         )
 
     def _set_default_current(self) -> None:
-        if not self._current_manager:
+        if not self._current_manager or self._current_manager == ALL_MANAGERS:
             return
         try:
             config = load_config()

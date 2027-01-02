@@ -11,7 +11,12 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from luna.commands._helpers import add_command, complete_manager, ready_manager
+from luna.commands._helpers import (
+    add_command,
+    complete_manager,
+    complete_outdated_package,
+    ready_manager,
+)
 from luna.config import load_config
 from luna.errors import LunaError
 from luna.ignore import describe_ignored, parse_ignore_rules, split_ignored
@@ -120,6 +125,7 @@ def register(app: typer.Typer) -> None:
                 "-i",
                 "--ignore",
                 help="本次忽略指定包（包名 或 管理器:包名，可重复；可配合 --cached）",
+                autocompletion=complete_outdated_package,
             ),
         ] = None,
     ) -> None:

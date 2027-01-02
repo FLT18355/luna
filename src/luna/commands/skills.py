@@ -11,7 +11,12 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from luna.commands._helpers import add_command, auto_confirm
+from luna.commands._helpers import (
+    add_command,
+    auto_confirm,
+    complete_skill_agent,
+    complete_skill_name,
+)
 from luna.errors import LunaError
 from luna.runner import ask_confirm, can_prompt
 from luna.skills.agents import (
@@ -474,6 +479,7 @@ def skills_install_cmd(
             "-a",
             "--agent",
             help="要链接到的 agent：auto / all / none / claude-code / opencode 等，可重复",
+            autocompletion=complete_skill_agent,
         ),
     ] = None,
     list_only: Annotated[
@@ -660,7 +666,10 @@ def skills_remove_cmd(
     ctx: typer.Context,
     names: Annotated[
         list[str] | None,
-        typer.Argument(help="要移除的 skill 名称；不填时需使用 --all"),
+        typer.Argument(
+            help="要移除的 skill 名称；不填时需使用 --all",
+            autocompletion=complete_skill_name,
+        ),
     ] = None,
     all_flag: Annotated[
         bool,
@@ -737,7 +746,10 @@ def skills_update_cmd(
     ctx: typer.Context,
     names: Annotated[
         list[str] | None,
-        typer.Argument(help="要更新的 skill 名称；不填则更新全部有来源记录的 skills"),
+        typer.Argument(
+            help="要更新的 skill 名称；不填则更新全部有来源记录的 skills",
+            autocompletion=complete_skill_name,
+        ),
     ] = None,
     check: Annotated[
         bool,
@@ -923,7 +935,10 @@ def skills_search_cmd(
 @add_command(skills_app, "info", ("show",))
 def skills_info_cmd(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="已安装的 skill 名称")],
+    name: Annotated[
+        str,
+        typer.Argument(help="已安装的 skill 名称", autocompletion=complete_skill_name),
+    ],
     project: Annotated[
         bool,
         typer.Option("-p", "--project", help="查看当前项目中的 skill"),
@@ -1026,7 +1041,10 @@ def skills_link_cmd(
     ctx: typer.Context,
     names: Annotated[
         list[str] | None,
-        typer.Argument(help="要链接的 skill 名称；不填时需使用 --all"),
+        typer.Argument(
+            help="要链接的 skill 名称；不填时需使用 --all",
+            autocompletion=complete_skill_name,
+        ),
     ] = None,
     all_flag: Annotated[
         bool,
@@ -1038,6 +1056,7 @@ def skills_link_cmd(
             "-a",
             "--agent",
             help="目标 agent：auto（默认，检测到的 agent）/ all / none / 具体名称，可重复",
+            autocompletion=complete_skill_agent,
         ),
     ] = None,
     force: Annotated[
@@ -1114,7 +1133,10 @@ def skills_unlink_cmd(
     ctx: typer.Context,
     names: Annotated[
         list[str] | None,
-        typer.Argument(help="要取消链接的 skill 名称；不填时需使用 --all"),
+        typer.Argument(
+            help="要取消链接的 skill 名称；不填时需使用 --all",
+            autocompletion=complete_skill_name,
+        ),
     ] = None,
     all_flag: Annotated[
         bool,
@@ -1126,6 +1148,7 @@ def skills_unlink_cmd(
             "-a",
             "--agent",
             help="目标 agent：all（默认）/ auto / 具体名称，可重复",
+            autocompletion=complete_skill_agent,
         ),
     ] = None,
     force: Annotated[
@@ -1187,6 +1210,7 @@ def skills_sync_cmd(
             "-a",
             "--agent",
             help="目标 agent：auto（默认）/ all / 具体名称，可重复",
+            autocompletion=complete_skill_agent,
         ),
     ] = None,
     prune: Annotated[
