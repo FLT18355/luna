@@ -24,7 +24,7 @@
 
 ## 特性
 
-- 用一个命令完成 `install` / `uninstall` / `search` / `update` / `upgrade` / `list` / `info` / `outdated` 等操作
+- 用一个命令完成 `install` / `uninstall` / `search` / `update` / `upgrade` / `list` / `info` / `outdated` / `which` / `stats` 等操作
 - 更新检查支持 pacman / AUR 助手 / apt / brew / npm / bun / uv / mise，并可通过配置调整检查超时
 - 搜索支持 `--all` 并发搜索所有可用且支持搜索的包管理器，统一表格展示管理器列并复用各自的搜索缓存
 - 用 `管理器:包` 前缀临时指定包管理器，例如 `luna i bun:@scope/pkg@1.0.0 -g --trust`
@@ -113,6 +113,12 @@ luna search --all ripgrep
 # 检查可升级的包
 luna outdated
 
+# 查找某个命令或包由哪个管理器安装
+luna which rg
+
+# 查看各管理器的已安装包数量和缓存中的可升级数量
+luna stats
+
 # 查看操作历史
 luna history
 
@@ -153,6 +159,8 @@ luna skills update -p --check
 | `luna upgrade [包...]` | `up` | 升级全部或指定包 |
 | `luna list` | `ls` | 列出已安装的包 |
 | `luna info <包...>` | `show` | 查看包信息（直接展示底层管理器的原始输出） |
+| `luna which <包或命令>` | `where` | 在可用管理器中查找已安装的包和命令路径；支持 `-m/--manager`、`--exact`、`--json` |
+| `luna stats` | `stat` | 统计各管理器的已安装包数量、去重包名数和缓存中的可升级数量；支持 `-m/--manager`、`--json` |
 | `luna outdated` | `old` | 检查可升级的包，`--all` 检查所有可用的支持更新的管理器，`--cached` 使用缓存结果，`-i/--ignore` 本次忽略指定包 |
 | `luna history` | `hist` | 查看实际执行过的底层命令；支持 `--limit`、`--search`、`--json`、`--clear` |
 | `luna tui` | `ui` | 打开交互式控制台（Textual），支持 `-m/--manager` 指定初始管理器 |
