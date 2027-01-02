@@ -1,5 +1,5 @@
 [project]
-name = "luna"
+name = "luna-pm"
 version = "0.1.5"
 description = "统一多个包管理器的命令行工具"
 readme = "README.md"
