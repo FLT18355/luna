@@ -1,0 +1,142 @@
+name: Dep Watch
+
+on:
+  schedule:
+    - cron: "17 4 * * *" # 每天 04:17 UTC（北京时间 12:17）
+  workflow_dispatch:
+
+concurrency:
+  group: deps-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    env:
+      UV_DEFAULT_INDEX: https://pypi.org/simple
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python
+        run: uv python install 3.14
+
+      - name: Check for newer dependency versions
+        id: check
+        run: |
+          set -e
+          : > /tmp/updates.txt
+          uv run --with packaging python - <<'PY'
+          import json, sys, tomllib, urllib.request
+          from packaging.requirements import Requirement
+          from packaging.version import Version
+
+          DEPS = ["rich", "textual", "tomli-w", "typer"]
+
+          with open("pyproject.toml", "rb") as f:
+              deps = tomllib.load(f)["project"]["dependencies"]
+
+          mins = {}
+          for d in deps:
+              r = Requirement(d)
+              for spec in r.specifier:
+                  if spec.operator in (">=", "=="):
+                      mins[r.name] = Version(spec.version)
+                      break
+
+          out = open("/tmp/updates.txt", "w")
+          changed = False
+          for pkg in DEPS:
+              if pkg not in mins:
+                  print(f"skip {pkg}: not tracked in pyproject", file=sys.stderr)
+                  continue
+              with urllib.request.urlopen(
+                  f"https://pypi.org/pypi/{pkg}/json", timeout=30
+              ) as resp:
+                  releases = json.load(resp)["releases"]
+              versions = []
+              for v in releases:
+                  try:
+                      pv = Version(v)
+                  except Exception:
+                      continue
+                  if not pv.is_prerelease and not pv.is_devrelease:
+                      versions.append(pv)
+              if not versions:
+                  continue
+              latest = max(versions)
+              print(f"{pkg}: pinned >= {mins[pkg]}, PyPI latest {latest}")
+              if latest > mins[pkg]:
+                  out.write(f"{pkg} {latest}\n")
+                  changed = True
+          out.close()
+          if not changed:
+              print("所有依赖均已是最新，无需更新")
+          PY
+          echo "--- 需要更新的依赖 ---"
+          cat /tmp/updates.txt
+          if [ -s /tmp/updates.txt ]; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump, test and commit each dependency
+        if: steps.check.outputs.updated == 'true'
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          while read -r pkg newmin; do
+            echo "::group::bump $pkg >= $newmin"
+            if ! grep -q "\"$pkg>=" pyproject.toml; then
+              echo "pyproject.toml 里没找到 \"$pkg>=...\", 跳过"
+              echo "::endgroup::"
+              continue
+            fi
+            sed -i -E "s/^([[:space:]]*)\"$pkg>=.*\",/\1\"$pkg>=$newmin\",/" pyproject.toml
+            echo "新约束: $(grep "\"$pkg>=" pyproject.toml)"
+            if ! uv lock; then
+              echo "uv lock 失败，回滚 $pkg"
+              echo "::endgroup::"
+              git checkout -- pyproject.toml uv.lock
+              continue
+            fi
+            if (
+              set -e
+              export LUNA_CONFIG_DIR="$(mktemp -d)" LUNA_CACHE_DIR="$(mktemp -d)" LUNA_STATE_DIR="$(mktemp -d)"
+              uv run luna --help
+              uv run luna --version
+              uv run python -m luna --help
+              uv run python -c "import luna.tui.app"
+              uv build
+            ); then
+              git add pyproject.toml uv.lock
+              git commit -m "chore(deps): bump $pkg to $newmin"
+              echo "[OK] $pkg -> $newmin 测试通过，已提交"
+            else
+              echo "[FAIL] $pkg $newmin 冒烟测试失败，回滚"
+              git checkout -- pyproject.toml uv.lock
+            fi
+            echo "::endgroup::"
+          done < /tmp/updates.txt
+
+      - name: Push commits
+        if: steps.check.outputs.updated == 'true'
+        run: |
+          count="$(git rev-list --count "origin/${{ github.ref_name }}..HEAD")"
+          if [ "$count" -gt 0 ]; then
+            git push origin "${{ github.ref_name }}"
+            git log --oneline "origin/${{ github.ref_name }}~$count..HEAD"
+          else
+            echo "没有通过的依赖更新，无需 push"
+          fi
