@@ -212,6 +212,7 @@ _GROUP_MODULES: dict[str, str] = {
     "config": "luna.commands.config",
     "daemon": "luna.commands.daemon",
     "project": "luna.commands.project",
+    "mise": "luna.commands.mise",
     "skills": "luna.commands.skills",
 }
 

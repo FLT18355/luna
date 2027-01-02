@@ -12,6 +12,7 @@
 - [命令一览](#命令一览)
 - [交互式控制台（TUI）](#交互式控制台tui)
 - [快照与迁移](#快照与迁移)
+- [mise 工具管理](#mise-工具管理)
 - [当前目录项目管理（uv）](#当前目录项目管理uv)
 - [Skills 管理](#skills-管理)
 - [支持的管理器](#支持的管理器)
@@ -27,6 +28,7 @@
 
 - 用一个命令完成 `install` / `uninstall` / `search` / `update` / `upgrade` / `list` / `info` / `outdated` / `which` / `stats` 等操作
 - 用 `luna snapshot` 在当前目录生成 TOML 包快照，迁移到另一台机器后用 `luna restore` 按快照恢复安装
+- 独立的 `luna mise` 命令组：查看 mise 状态与工具版本、搜索 / 安装 / 使用 / 卸载工具、检查与升级更新，以及运行 mise 任务
 - 更新检查支持 pacman / AUR 助手 / apt / brew / npm / bun / uv / mise，并可通过配置调整检查超时
 - 搜索支持 `--all` 并发搜索所有可用且支持搜索的包管理器，统一表格展示管理器列并复用各自的搜索缓存
 - 用 `管理器:包` 前缀临时指定包管理器，例如 `luna i bun:@scope/pkg@1.0.0 -g --trust`
@@ -96,6 +98,15 @@ luna i 'mise:github:BurntSushi/ripgrep@latest' -g
 
 # mise 标识符可以带冒号和括号，整段用引号包住即可原样传给 mise
 luna i 'mise:git(xxx):xxx' -g
+
+# 用 luna mise 直接操作 mise：状态、工具版本和任务
+luna mise
+luna mise ls --installed node
+luna mise search node
+luna mise use -g node@24
+luna mise install
+luna mise upgrade
+luna mise run build
 
 # 用 -m 强制指定管理器
 luna i -m npm typescript -g
@@ -201,6 +212,17 @@ luna skills update -p --check
 | `luna project tree` | — | 显示依赖树（`-d/--depth`、`--no-dev`、`--all-groups`、`--outdated`、`--invert` 等） |
 | `luna project version [版本]` | — | 读取或更新项目版本号（`--bump`、`--short`、`--no-sync`） |
 | `luna project upgrade [包...]` | `up` | 升级依赖并同步环境（封装 `uv sync --upgrade --upgrade-package ...`） |
+| `luna mise` | — | 不带子命令时显示当前目录的 mise 状态摘要（等价于 `luna mise status`），支持 `--json` |
+| `luna mise status` | — | 显示 mise 版本、配置文件、当前工具、任务和环境变量摘要；支持 `--json` |
+| `luna mise list [工具...]` | `ls` | 列出 mise 工具、版本、状态和配置来源；支持 `-c/--current`、`-g/--global`、`-i/--installed`、`--json` |
+| `luna mise search <关键词>` | `s`, `find` | 搜索 mise 可安装的工具；支持 `-n/--limit`、`--json` |
+| `luna mise install [工具...]` | `i` | 安装当前配置里的工具或指定工具版本；支持 `-f/--force`、`--locked`、`--dry-run`、`-y` |
+| `luna mise use <工具...>` | `add` | 安装工具并写入 mise 配置；支持 `-g/--global`、`-f/--force`、`-e/--env`、`-p/--path`、`--pin`、`--dry-run`、`-y` |
+| `luna mise unuse <工具...>` | — | 从 mise 配置移除工具并清理不用的安装；支持 `-g/--global`、`-e/--env`、`-p/--path`、`--no-prune`、`--dry-run`、`-y` |
+| `luna mise uninstall [工具...]` | `rm`, `remove` | 移除已安装版本但保留配置请求；支持 `-a/--all`、`--project`、`--dry-run`、`-y` |
+| `luna mise upgrade [工具...]` | `up` | 升级 mise 工具；支持 `-g/--global`、`-b/--bump`、`--pin`、`--dry-run`、`-y` |
+| `luna mise outdated [工具...]` | `out` | 检查可升级的 mise 工具；支持 `-b/--bump`、`--inactive`、`-g/--global`、`--json` |
+| `luna mise run <任务...>` | `r` | 运行当前项目的 mise 任务，任务参数和 mise 任务选项原样透传 |
 | `luna skills` | — | 不带子命令时等价于 `luna skills list`，列出 skills（默认全局，`-p` 当前项目） |
 | `luna skills list` | `ls` | 列出指定作用域已安装的 skills，支持 `--json`、`-p/--project`、`-g/--global` |
 | `luna skills install <来源>` | `i`, `add` | 从 GitHub / Git / 本地目录安装 skills 并链接到 agent 目录；支持 `-p/--project` |
@@ -317,6 +339,19 @@ ruff = "0.17.8"
 - 按快照里的管理器分组生成各自的安装命令，全局包管理器（bun / npm / pnpm / yarn / mise / uv）会使用对应的全局安装参数。
 - 默认跳过目标机器上已经安装的包，可用 `--force` 强制重新安装；目标机器缺少某个管理器时会提示并跳过它对应的包。
 - 支持 `--dry-run` 预览命令和 `-y` 自动确认；其余交互确认、提权和历史记录行为与 `luna install` 一致。
+
+## mise 工具管理
+
+`luna mise` 是面向 mise 的独立命令组，封装常用的 mise 操作，同时复用 luna 的 `--dry-run`、确认、历史记录和 Catppuccin 输出风格；`luna i mise:...`、`luna list -m mise` 等通用命令仍然可用。
+
+- `luna mise` / `luna mise status [--json]`：展示 mise 版本、命令路径、当前目录、配置文件（含是否已加载 / 未信任）、当前配置的工具及安装状态、任务、环境变量和锁文件。无子命令时默认执行状态摘要。
+- `luna mise list`（别名 `ls`）：列出工具版本、请求、状态和配置来源；支持 `-c/--current`、`-g/--global`、`-i/--installed`，以及按工具名或版本前缀过滤（如 `luna mise ls --installed node`）和 `--json`。
+- `luna mise search <关键词>`（别名 `s` / `find`）：搜索 mise 可安装的工具，支持 `--limit` 和 `--json`。
+- `luna mise install [工具...]`（别名 `i`）：安装当前配置里的工具或指定版本；`use`（别名 `add`）会写入配置，`unuse` 移除配置请求，`uninstall`（别名 `rm` / `remove`）只移除安装不改配置。这些修改操作都支持 `--dry-run` 和 `-y`。
+- `luna mise upgrade [工具...]`（别名 `up`）和 `luna mise outdated`（别名 `out`）：升级工具或检查可升级项，支持 `--bump`、`--global` 等 mise 选项；`outdated` 支持 `--json` 并遵循 luna 的 `outdated_ignore` 规则。
+- `luna mise run <任务...>`（别名 `r`）：运行当前项目的 mise 任务，任务参数和 mise 任务选项会原样透传给 `mise run`；需要把 `--` 之后的参数全部交给任务时请显式使用 `--`。
+
+所有修改类子命令都会先显示完整命令并在交互终端确认（`-y` 或配置 `auto_confirm` 可跳过确认），支持 `--dry-run` 预览。`luna mise` 不带子命令时只读，不会修改配置或安装工具。
 
 ## 当前目录项目管理（uv）
 
