@@ -1,0 +1,27 @@
+# luna 项目开发工具链（mise）
+# 进入目录自动安装 python 3.14 与 uv；配合 direnv 或 shell 钩子生效
+# 文档：https://mise.jdx.dev/configuration/
+
+[tools]
+python = "3.14"
+uv = "latest"
+
+# 常用任务：mise run <任务名>，等价于直接执行对应 uv 命令
+[tasks.sync]
+description = "安装项目依赖（uv sync）"
+run = "uv sync"
+
+[tasks.smoke]
+description = "冒烟测试（luna --help / --version）"
+run = """
+uv run luna --help
+uv run luna --version
+"""
+
+[tasks.build]
+description = "构建 wheel / sdist（uv build）"
+run = "uv build"
+
+[tasks.tui]
+description = "启动 luna TUI（需交互终端）"
+run = "uv run luna tui"
